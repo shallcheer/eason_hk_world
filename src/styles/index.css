@@ -1,0 +1,160 @@
+:root {
+  --bg-deep: #06090f;
+  --surface: rgba(10, 15, 24, 0.78);
+  --surface-strong: rgba(8, 12, 20, 0.92);
+  --border-subtle: rgba(236, 224, 202, 0.14);
+  --border-gold: rgba(217, 174, 108, 0.45);
+  --text-primary: #f4efe6;
+  --text-muted: #9da6b5;
+  --accent-amber: #d9a760;
+  --accent-teal: #2dd4bf;
+  --accent-crimson: #e04f5f;
+  --font-serif: 'Noto Serif TC', 'Cormorant Garamond', 'Songti TC', Georgia, serif;
+  --font-sans: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'PingFang HK', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  user-select: none;
+}
+
+.font-serif-hk {
+  font-family: var(--font-serif);
+}
+
+/* Subtle 35mm Film Grain Overlay */
+.film-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  opacity: 0.055;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* Cinema Vignette */
+.cinema-vignette {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 52%,
+    rgba(3, 6, 12, 0.45) 82%,
+    rgba(2, 4, 8, 0.85) 100%
+  );
+}
+
+/* Glass Panel */
+.hk-glass {
+  background: var(--surface);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
+}
+
+.hk-glass-strong {
+  background: var(--surface-strong);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Subtle animations */
+@keyframes fadeInSlow {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-slow {
+  animation: fadeInSlow 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pulseSoft {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulseSoft 2.6s ease-in-out infinite;
+}
+
+@keyframes tunnelStreak {
+  from {
+    transform: translateX(110vw);
+  }
+  to {
+    transform: translateX(-40vw);
+  }
+}
+
+.tunnel-streak {
+  animation: tunnelStreak 0.9s linear infinite;
+}
+
+@keyframes wiperSweep {
+  0%, 100% {
+    transform: rotate(-32deg);
+  }
+  50% {
+    transform: rotate(32deg);
+  }
+}
+
+.wiper-sweep {
+  transform-origin: bottom center;
+  animation: wiperSweep 1.6s ease-in-out infinite;
+}
+
+@keyframes waveFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(-0.6deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(0.6deg);
+  }
+}
+
+.wave-float {
+  animation: waveFloat 2.8s ease-in-out infinite;
+}
+
+/* Custom thin scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(217, 167, 96, 0.35);
+  border-radius: 3px;
+}
