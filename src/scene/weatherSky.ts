@@ -473,8 +473,10 @@ export class RainSystem {
   }
 
   public update(dt: number, weather: WeatherType, centerX: number, centerZ: number, targetOpacity: number) {
-    this.mat.opacity += (targetOpacity - this.mat.opacity) * Math.min(1, dt * 4);
-    this.lines.visible = this.mat.opacity > 0.01;
+    const rate = targetOpacity < 0.01 ? 14 : 4;
+    this.mat.opacity += (targetOpacity - this.mat.opacity) * Math.min(1, dt * rate);
+    if (targetOpacity < 0.01 && this.mat.opacity < 0.03) this.mat.opacity = 0;
+    this.lines.visible = this.mat.opacity > 0.015;
     if (!this.lines.visible) return;
 
     const speedMul = weather === 'storm' ? 1.5 : 1.0;

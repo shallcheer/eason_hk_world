@@ -1186,6 +1186,7 @@ export function buildCentralHarbourfront(
       link.add(bridgeRoof);
 
       // Sculpted Edwardian plaster colonnade pillars with granite bases & moulded capitals (walkable open plaza underneath!)
+      const cosL = Math.cos(-0.39), sinL = Math.sin(-0.39);
       for (const sx of [-4.0, 4.0]) {
         for (const sz of [-10.0, 0, 10.0]) {
           const plinthBase = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.55, 1.14), graniteCopingMat);
@@ -1198,6 +1199,10 @@ export function buildCentralHarbourfront(
           const capital = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.34, 1.18), heritagePlasterMat);
           capital.position.set(sx, 4.02, sz);
           link.add(capital);
+          // Solid pillar collider so player walks cleanly BETWEEN colonnade pillars!
+          const wx = lx + cosL * sx + sinL * sz;
+          const wz = lz - sinL * sx + cosL * sz;
+          addCollider(wx, wz, 1.15, 1.15, -0.39);
         }
       }
       group.add(link);
@@ -1328,13 +1333,22 @@ export function buildCentralHarbourfront(
     const crownY = 7.05;
     const segs = 12;
 
+    const cosP = Math.cos(yaw), sinP = Math.sin(yaw);
     for (let i = 0; i < archCount; i++) {
       const lx = 4.5 + (i / (archCount - 1)) * (length - 10.5);
-      // Slender twin white steel columns on both sides
+      // Slender twin white steel columns on both sides + solid column colliders
       for (const sz of [-1, 1]) {
+        const colZ = sz * (spanZ * 0.5);
         const col = new THREE.CylinderGeometry(0.14, 0.18, eaveY, 8);
-        col.translate(lx, eaveY * 0.5, sz * (spanZ * 0.5));
+        col.translate(lx, eaveY * 0.5, colZ);
         ribGeos.push(col);
+        addCollider(
+          baseX + cosP * lx + sinP * colZ,
+          baseZ - sinP * lx + cosP * colZ,
+          0.42,
+          0.42,
+          yaw
+        );
       }
       // Graceful curved arch rib across Z
       for (let s = 0; s < segs; s++) {
@@ -1418,18 +1432,26 @@ export function buildCentralHarbourfront(
     const mergedPierRail = mergeGeometries(railGeos);
     if (mergedPierRail) pg.add(new THREE.Mesh(mergedPierRail, stainlessMat));
 
-    // Built-in timber benches facing Victoria Harbour along the pier sides
+    // Built-in timber benches facing Victoria Harbour along the pier sides + solid bench colliders
     for (const bx of [18, 38, 56]) {
       for (const sz of [-1, 1]) {
+        const bLocalZ = sz * 6.9;
         const seat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.1, 0.62), benchTimberMat);
-        seat.position.set(bx, 0.46, sz * 6.9);
+        seat.position.set(bx, 0.46, bLocalZ);
         pg.add(seat);
         const legL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.55), stainlessMat);
-        legL.position.set(bx - 1.2, 0.22, sz * 6.9);
+        legL.position.set(bx - 1.2, 0.22, bLocalZ);
         pg.add(legL);
         const legR = legL.clone();
         legR.position.x = bx + 1.2;
         pg.add(legR);
+        addCollider(
+          baseX + cosP * bx + sinP * bLocalZ,
+          baseZ - sinP * bx + cosP * bLocalZ,
+          3.1,
+          0.65,
+          yaw
+        );
       }
     }
 
@@ -1630,6 +1652,7 @@ export function buildCentralHarbourfront(
       const col = new THREE.CylinderGeometry(0.075, 0.125, 5.8, 8);
       col.translate(x, 2.9, z);
       poleGeos.push(col);
+      addCollider(x, z, 0.34, 0.34, 0);
 
       // Curved sleek cantilevered luminaire arm pointing toward the harbour walk
       const arm = new THREE.BoxGeometry(0.11, 0.11, 1.35);
@@ -1765,6 +1788,7 @@ export function buildCentralHarbourfront(
       bg.add(leg);
     }
     group.add(bg);
+    addCollider(bx, bz, 2.75, 0.62, byaw);
   }
 
   // ---- 10. REAL-TIME ANIMATION UPDATE (LIVE HK CLOCK HANDS + GENTLE STAR FERRY HARBOUR SWELL) ----

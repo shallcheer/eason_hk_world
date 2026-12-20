@@ -64,6 +64,7 @@ export const GameHUD: React.FC = () => {
     solarInfo,
     weather,
     cameraMode,
+    playerPosition,
     playerYaw,
     playerPosture,
     nearbySeatLabel,
@@ -276,8 +277,8 @@ export const GameHUD: React.FC = () => {
             </span>
           </div>
 
-          {/* Facing North Kowloon Skyline Indicator */}
-          {compass.isNorth && (
+          {/* Facing North Kowloon Skyline Indicator (only near waterfront, never deep inside Pedder/Chater!) */}
+          {compass.isNorth && playerPosition[2] < -310 && (
             <div
               className="hk-glass"
               style={{

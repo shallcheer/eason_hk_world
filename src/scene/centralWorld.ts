@@ -47,7 +47,11 @@ export const CENTRAL_SEAT_SPOTS: SeatSpot[] = [
   { x: 176.0, z: -504.2, yaw: -0.38, label: { 'zh-HK': '七號碼頭鐘樓前長椅', 'zh-CN': '七号码头钟楼前长椅', en: 'Pier 7 Clock Tower Bench' } },
   { x: 238.0, z: -479.8, yaw: -0.38, label: { 'zh-HK': '中環碼頭海濱觀景椅', 'zh-CN': '中环码头海滨观景椅', en: 'Central Piers Plaza Bench' } },
   { x: 256.0, z: -472.2, yaw: -0.38, label: { 'zh-HK': '海事博物館海傍長椅', 'zh-CN': '海事博物馆海傍长椅', en: 'Maritime Museum Harbour Bench' } },
-  { x: 351.8, z: -423.4, yaw: 0.33, label: { 'zh-HK': '九號碼頭玻璃長廊長椅', 'zh-CN': '九号码头玻璃长廊长椅', en: 'Pier 9 Canopy Harbour Bench' } },
+  // Exact Pier 9 & Pier 10 timber canopy benches synced to harbourfront.ts local (18/38/56, ±6.9)!
+  { x: 335.0, z: -416.6, yaw: 0.33, label: { 'zh-HK': '九號碼頭海景長椅', 'zh-CN': '九号码头海景长椅', en: 'Pier 9 Harbour Bench' } },
+  { x: 353.9, z: -423.1, yaw: 0.33, label: { 'zh-HK': '九號碼頭玻璃長廊長椅', 'zh-CN': '九号码头玻璃长廊长椅', en: 'Pier 9 Canopy Bench' } },
+  { x: 349.4, z: -436.2, yaw: 0.33, label: { 'zh-HK': '九號碼頭北側觀海椅', 'zh-CN': '九号码头北侧观海椅', en: 'Pier 9 North Harbour Bench' } },
+  { x: 380.7, z: -344.5, yaw: 0.33, label: { 'zh-HK': '十號碼頭海濱長椅', 'zh-CN': '十号码头海滨长椅', en: 'Pier 10 Harbour Bench' } },
   { x: 64.5, z: -492.5, yaw: 0, label: { 'zh-HK': '維港海傍木長椅', 'zh-CN': '维港海傍木长椅', en: 'Harbour Promenade Bench' } },
   { x: 92.0, z: -491.5, yaw: 0, label: { 'zh-HK': '海濱觀景長椅', 'zh-CN': '海滨观景长椅', en: 'Waterfront Bench' } },
   { x: 236.0, z: -358.0, yaw: -0.65, label: { 'zh-HK': '摩天輪海濱廣場長椅', 'zh-CN': '摩天轮海滨广场长椅', en: 'Observation Wheel Bench' } },
@@ -834,6 +838,7 @@ export function buildCentralWorld(): CentralWorldHandles {
     );
     const dummy = new THREE.Object3D();
     treeCoords.forEach(([tx, tz, sc], idx) => {
+      block(tx, tz, 0.56 * sc, 0.56 * sc, 0, colliders);
       dummy.position.set(tx, ground(tx,tz)+1.8 * sc, tz);
       dummy.scale.set(sc, sc, sc);
       dummy.rotation.set(0, idx * 0.7, 0);
@@ -997,6 +1002,7 @@ export function buildCentralWorld(): CentralWorldHandles {
     );
     details.box(bx - Math.cos(byaw) * 0.95, bh + 0.24, bz + Math.sin(byaw) * 0.95, 0.1, 0.48, 0.52, benchIron, byaw);
     details.box(bx + Math.cos(byaw) * 0.95, bh + 0.24, bz - Math.sin(byaw) * 0.95, 0.1, 0.48, 0.52, benchIron, byaw);
+    block(bx, bz, 2.35, 0.58, byaw, colliders);
   }
   hsbc(details);bankTower(root,details,styleMaterials.boc);walkway(details);
   hillside(details, (x,z,w,d,angle) => block(x,z,w,d,angle,colliders));

@@ -135,13 +135,32 @@ export const HongKongCanvas: React.FC = () => {
     let camPitch = 0.04; // negative = looking UP at skyscrapers, positive = looking DOWN
     let smoothCamYaw = camYaw;
     let smoothCamPitch = camPitch;
-    let smoothCamDist = 2.95;
+    let userCamDist = 3.25; // Mouse-wheel zoomable 3rd-person distance (2.0m..6.4m)
+    let smoothCamDist = userCamDist;
+
+    // Smooth horizontal velocity & turn tracking (zero snap, zero foot-sliding!)
+    let velX = 0;
+    let velZ = 0;
+    let prevPlayerYaw = playerYaw;
 
     // Locomotion action physics (Jump & Sit!)
     let verticalVel = 0;
     let isAirborne = false;
     let isSitting = false;
     let sitStyle: SitStyle = 'ground';
+
+    // Clean stand-up helper: steps smoothly forward off bench colliders so player never clips inside bench!
+    const standUpFromSit = () => {
+      if (!isSitting) return;
+      if (sitStyle === 'bench') {
+        const fx = -Math.sin(playerYaw);
+        const fz = -Math.cos(playerYaw);
+        playerPos.x += fx * 0.68;
+        playerPos.z += fz * 0.68;
+        resolvePolygonCollisions(playerPos, world.colliders, 0.48);
+      }
+      isSitting = false;
+    };
 
     let lastScreen = initial.screen;
     let lastTeleportNonce = initial.teleportNonce;
@@ -163,14 +182,14 @@ export const HongKongCanvas: React.FC = () => {
       const checkHit = (d: number): boolean => {
         probe.copy(origin).addScaledVector(dirToCam, d);
         const { x, y, z } = probe;
-        // Ground & sloped terrain clearance (smooth margin)
-        if (y < ground(x, z) + 0.34) return true;
+        // Ground, pier deck & sloped terrain clearance (smooth margin)
+        if (y < ground(x, z) + 0.36) return true;
         // Elevated footbridge deck clearance
         if (Math.abs(x - bridgeX) < 2.45 && deckY(z) > 0 && Math.abs(y - (deckY(z) - 0.15)) < 0.38) {
           return true;
         }
         // Building polygon wall clearance
-        resolvePolygonCollisions(probe, world.colliders, 0.24);
+        resolvePolygonCollisions(probe, world.colliders, 0.26);
         return Math.hypot(probe.x - x, probe.z - z) > 0.002;
       };
 
@@ -219,7 +238,23 @@ export const HongKongCanvas: React.FC = () => {
       keys[code] = true;
 
       const st = useGameStore.getState();
+
+      // ESC closes any open modal on BOTH Title Screen and Playing Screen!
+      if (code === 'Escape' && !e.repeat && st.modal !== 'none') {
+        st.setModal('none');
+        return;
+      }
+
       if (st.screen !== 'playing' || st.transit?.active) return;
+
+      // Instant single-tap WASD / Arrow key cleanly stands up from sitting!
+      if (
+        isSitting &&
+        st.modal === 'none' &&
+        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)
+      ) {
+        standUpFromSit();
+      }
 
       if (code === 'KeyM' && !e.repeat) {
         if (st.modal === 'map') {
@@ -234,18 +269,19 @@ export const HongKongCanvas: React.FC = () => {
       } else if (code === 'Space' && !e.repeat && st.modal === 'none') {
         e.preventDefault();
         if (isSitting) {
-          // Space from sitting cleanly stands up!
-          isSitting = false;
+          standUpFromSit();
         } else if (!isAirborne) {
-          verticalVel = 5.35;
+          verticalVel = 5.95;
           isAirborne = true;
         }
       } else if (code === 'KeyE' && !e.repeat && st.modal === 'none') {
         if (!isAirborne) {
           if (isSitting) {
-            isSitting = false;
+            standUpFromSit();
           } else {
             const seat = findNearestSeat();
+            velX = 0;
+            velZ = 0;
             if (seat) {
               playerPos.x = seat.x;
               playerPos.z = seat.z;
@@ -260,8 +296,6 @@ export const HongKongCanvas: React.FC = () => {
             }
           }
         }
-      } else if (code === 'Escape' && st.modal !== 'none') {
-        st.setModal('none');
       }
     };
 
@@ -293,6 +327,12 @@ export const HongKongCanvas: React.FC = () => {
       isDragging = false;
     };
 
+    const onWheel = (e: WheelEvent) => {
+      const st = useGameStore.getState();
+      if (st.screen !== 'playing' || st.modal !== 'none' || st.cameraMode !== 'third') return;
+      userCamDist = THREE.MathUtils.clamp(userCamDist + e.deltaY * 0.0028, 2.0, 6.4);
+    };
+
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
@@ -311,6 +351,7 @@ export const HongKongCanvas: React.FC = () => {
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('resize', onResize);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
 
     const clockInterval = window.setInterval(() => {
       const st = useGameStore.getState();
@@ -344,7 +385,10 @@ export const HongKongCanvas: React.FC = () => {
         camPitch = THREE.MathUtils.clamp(spot?.pitch ?? 0.03, -0.82, 0.65);
         smoothCamYaw = camYaw;
         smoothCamPitch = camPitch;
-        smoothCamDist = 2.95;
+        smoothCamDist = userCamDist;
+        velX = 0;
+        velZ = 0;
+        prevPlayerYaw = playerYaw;
         isSitting = false;
         isAirborne = false;
         verticalVel = 0;
@@ -488,6 +532,8 @@ export const HongKongCanvas: React.FC = () => {
           dt,
           elapsed,
           speed: 0,
+          distMoved: 0,
+          turnRate: 0,
           isRunning: false,
           isAirborne: false,
           verticalVelocity: 0,
@@ -504,106 +550,145 @@ export const HongKongCanvas: React.FC = () => {
         camera.lookAt(218, 8.5, -536);
       } else {
         let moveSpeed = 0;
+        let distMoved = 0;
         let isRunning = false;
         let justLanded = false;
         const canControl = st.modal === 'none' && !st.transit?.active;
 
+        const previousX = playerPos.x;
+        const previousZ = playerPos.z;
+
         if (canControl) {
-          const previousX = playerPos.x;
-          const previousZ = playerPos.z;
           let forward = 0;
-          let turnOrStrafe = 0;
+          let strafe = 0;
           if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
           if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
-          if (keys['KeyA'] || keys['ArrowLeft']) turnOrStrafe -= 1;
-          if (keys['KeyD'] || keys['ArrowRight']) turnOrStrafe += 1;
+          if (keys['KeyA'] || keys['ArrowLeft']) strafe -= 1;
+          if (keys['KeyD'] || keys['ArrowRight']) strafe += 1;
 
-          // Moving with WASD automatically stands up smoothly from sitting!
-          if (isSitting && (forward !== 0 || turnOrStrafe !== 0)) {
-            isSitting = false;
+          // Moving with WASD automatically stands up cleanly off bench or ground!
+          if (isSitting && (forward !== 0 || strafe !== 0)) {
+            standUpFromSit();
           }
 
           isRunning = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
-          const speed = isRunning ? 5.8 : 1.75;
+          // Brisk natural HK walking pace (2.55 m/s climbs Man Kwong footbridge cleanly!) + 5.8 m/s run
+          const maxSpeed = isRunning ? 5.85 : 2.55;
 
           if (!isSitting) {
-            if (st.cameraMode === 'first') {
-              if (forward !== 0 || turnOrStrafe !== 0) {
-                const len = Math.hypot(forward, turnOrStrafe);
-                const nf = forward / len;
-                const ns = turnOrStrafe / len;
-                const fx = -Math.sin(camYaw);
-                const fz = -Math.cos(camYaw);
-                const rx = Math.cos(camYaw);
-                const rz = -Math.sin(camYaw);
-                playerPos.x += (fx * nf + rx * ns) * speed * dt;
-                playerPos.z += (fz * nf + rz * ns) * speed * dt;
-                moveSpeed = speed;
-              }
-              playerYaw = camYaw;
-            } else {
-              if (turnOrStrafe !== 0 && !isDragging) {
-                const turnRate = forward !== 0 ? 1.55 : 2.1;
-                camYaw -= turnOrStrafe * turnRate * dt;
-              }
+            let targetVx = 0;
+            let targetVz = 0;
+            if (forward !== 0 || strafe !== 0) {
+              const len = Math.hypot(forward, strafe);
+              const nf = forward / len;
+              const ns = strafe / len;
+              // True GTA-style camera-relative 8-directional locomotion (no forced camera spin!)
+              const fx = -Math.sin(camYaw);
+              const fz = -Math.cos(camYaw);
+              const rx = Math.cos(camYaw);
+              const rz = -Math.sin(camYaw);
+              targetVx = (fx * nf + rx * ns) * maxSpeed;
+              targetVz = (fz * nf + rz * ns) * maxSpeed;
 
-              if (forward !== 0 || turnOrStrafe !== 0) {
-                const fx = -Math.sin(camYaw);
-                const fz = -Math.cos(camYaw);
-                const rx = Math.cos(camYaw);
-                const rz = -Math.sin(camYaw);
-
-                const effForward = forward !== 0 ? forward : 0.45;
-                const effStrafe = forward !== 0 ? turnOrStrafe * 0.42 : turnOrStrafe * 0.85;
-                const len = Math.hypot(effForward, effStrafe);
-                const vx = ((fx * effForward + rx * effStrafe) / len) * speed * dt;
-                const vz = ((fz * effForward + rz * effStrafe) / len) * speed * dt;
-
-                playerPos.x += vx;
-                playerPos.z += vz;
-                moveSpeed = speed;
-
-                const targetYaw = Math.atan2(-vx, -vz);
-                let diff = targetYaw - playerYaw;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                playerYaw += diff * Math.min(1, dt * 11);
+              // Subtle optional gentle camera follow only when moving sideways while NOT dragging mouse
+              if (st.cameraMode !== 'first' && strafe !== 0 && forward >= 0 && !isDragging) {
+                camYaw -= strafe * 0.34 * dt;
               }
             }
 
-            if (moveSpeed > 0) {
-              resolvePolygonCollisions(playerPos, world.colliders);
-              const x = playerPos.x;
-              const z = playerPos.z;
+            // Smooth acceleration & crisp deceleration (feels weighty and responsive, zero jerky snap!)
+            const accel = forward !== 0 || strafe !== 0 ? 13.5 : 16.5;
+            velX = damp(velX, targetVx, accel, dt);
+            velZ = damp(velZ, targetVz, accel, dt);
+            if (Math.hypot(velX, velZ) < 0.04) {
+              velX = 0;
+              velZ = 0;
+            }
+
+            const stepX = velX * dt;
+            const stepZ = velZ * dt;
+            const wantDist = Math.hypot(stepX, stepZ);
+
+            if (wantDist > 0.0001) {
               const onBridge =
                 previousZ > bridgeEnd &&
                 previousZ < bridgeStart &&
                 Math.abs(previousX - bridgeX) < 2.15 &&
                 playerPos.y > 0.25;
-              const hitsSupport =
-                Math.abs(x - bridgeX) < 1.03 &&
-                [-504, -483, -461, -439, -422].some((k) => Math.abs(z - k) < 1.03);
-              if (onBridge) playerPos.x = THREE.MathUtils.clamp(x, bridgeX - 1.84, bridgeX + 1.84);
-              const floorY = walkHeight(playerPos.x, z, playerPos.y);
-              if (
-                !onCentralGround(x, z) ||
-                (!onBridge && hitsSupport && floorY < 0.3) ||
-                (!onBridge && Math.abs(x - bridgeX) < 2.15 && deckY(z) > 0.32 && deckY(z) < 2.1 && floorY < 0.1)
-              ) {
-                playerPos.x = previousX;
-                playerPos.z = previousZ;
-                moveSpeed = 0;
-              } else if (!isAirborne) {
-                playerPos.y = floorY;
+
+              const tryStep = (dx: number, dz: number): boolean => {
+                const cand = new THREE.Vector3(previousX + dx, playerPos.y, previousZ + dz);
+                resolvePolygonCollisions(cand, world.colliders, 0.48);
+                if (onBridge) cand.x = THREE.MathUtils.clamp(cand.x, bridgeX - 1.84, bridgeX + 1.84);
+                const cx = cand.x;
+                const cz = cand.z;
+                const floorY = walkHeight(cx, cz, playerPos.y);
+                const hitsSupport =
+                  Math.abs(cx - bridgeX) < 1.03 &&
+                  [-504, -483, -461, -439, -422].some((k) => Math.abs(cz - k) < 1.03);
+                const blocked =
+                  !onCentralGround(cx, cz) ||
+                  (!onBridge && hitsSupport && floorY < 0.3) ||
+                  (!onBridge && Math.abs(cx - bridgeX) < 2.15 && deckY(cz) > 0.32 && deckY(cz) < 2.1 && floorY < 0.1);
+                if (blocked) return false;
+                playerPos.x = cx;
+                playerPos.z = cz;
+                if (!isAirborne) playerPos.y = floorY;
+                return true;
+              };
+
+              // Silky wall-sliding & coastline tangent sliding: never freezes dead on diagonal railing contact!
+              let moved = tryStep(stepX, stepZ);
+              if (!moved) {
+                for (const angDeg of [25, -25, 50, -50, 72, -72]) {
+                  const rad = (angDeg * Math.PI) / 180;
+                  const ca = Math.cos(rad);
+                  const sa = Math.sin(rad);
+                  const rx = (stepX * ca - stepZ * sa) * 0.78;
+                  const rz = (stepX * sa + stepZ * ca) * 0.78;
+                  if (tryStep(rx, rz)) {
+                    moved = true;
+                    break;
+                  }
+                }
               }
+              if (!moved) {
+                if (!tryStep(stepX * 0.75, 0)) tryStep(0, stepZ * 0.75);
+              }
+
+              distMoved = Math.hypot(playerPos.x - previousX, playerPos.z - previousZ);
+              moveSpeed = distMoved / Math.max(dt, 0.001);
+
+              // Smoothly rotate character toward movement direction (1st-person locks to camera yaw)
+              if (st.cameraMode === 'first') {
+                playerYaw = camYaw;
+              } else if (distMoved > 0.002) {
+                const targetYaw = Math.atan2(-(playerPos.x - previousX), -(playerPos.z - previousZ));
+                let diff = targetYaw - playerYaw;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                playerYaw += diff * Math.min(1, dt * 12);
+              }
+            } else if (st.cameraMode === 'first') {
+              playerYaw = camYaw;
             }
           }
+        } else {
+          velX = 0;
+          velZ = 0;
         }
 
-        // Vertical Jump & Gravity Physics (works seamlessly on DTM slopes & elevated footbridge!)
+        // Compute angular turn rate for natural banking lean
+        let yawDelta = playerYaw - prevPlayerYaw;
+        while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+        while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+        const turnRate = yawDelta / Math.max(dt, 0.001);
+        prevPlayerYaw = playerYaw;
+
+        // Vertical Jump & Gravity Physics (works seamlessly on DTM slopes, Pier 7-10 decks & elevated footbridge!)
         const surfaceY = walkHeight(playerPos.x, playerPos.z, playerPos.y);
         if (isAirborne) {
-          verticalVel -= 15.5 * dt;
+          verticalVel -= 17.2 * dt;
           playerPos.y += verticalVel * dt;
           if (playerPos.y <= surfaceY) {
             playerPos.y = surfaceY;
@@ -634,6 +719,8 @@ export const HongKongCanvas: React.FC = () => {
           dt,
           elapsed,
           speed: moveSpeed,
+          distMoved,
+          turnRate,
           isRunning,
           isAirborne,
           verticalVelocity: verticalVel,
@@ -646,7 +733,7 @@ export const HongKongCanvas: React.FC = () => {
         });
 
         // ========================
-        // ZERO-JITTER SPHERICAL CINEMA CAMERA RIG
+        // ZERO-JITTER SPHERICAL CINEMA CAMERA RIG (RULE-OF-THIRDS SHOULDER + WHEEL ZOOM!)
         // ========================
         smoothCamYaw = damp(smoothCamYaw, camYaw, 16, dt);
         smoothCamPitch = damp(smoothCamPitch, camPitch, 16, dt);
@@ -658,10 +745,11 @@ export const HongKongCanvas: React.FC = () => {
         const lookDirZ = -Math.cos(smoothCamYaw) * cosP;
 
         if (st.cameraMode === 'third') {
-          // Intimate storytelling 3rd-person over-the-shoulder distance (character prominent & detailed!)
-          const targetDist = isSitting ? 2.55 : isRunning ? 3.45 : 2.95;
-          const rightOffset = 0.38;
-          const pivotY = playerPos.y + (isSitting ? (sitStyle === 'bench' ? 1.06 : 0.88) : 1.46);
+          // Rule-of-thirds right shoulder framing (0.46m offset keeps ICC / Pier 7 / street ahead unobstructed!)
+          const runBoost = isRunning && moveSpeed > 3.2 ? 0.52 : 0;
+          const targetDist = isSitting ? Math.min(userCamDist, 2.75) : userCamDist + runBoost;
+          const rightOffset = 0.46;
+          const pivotY = playerPos.y + (isSitting ? (sitStyle === 'bench' ? 1.08 : 0.74) : 1.48);
 
           pivotVec.set(
             playerPos.x + Math.cos(smoothCamYaw) * rightOffset,
@@ -669,16 +757,12 @@ export const HongKongCanvas: React.FC = () => {
             playerPos.z - Math.sin(smoothCamYaw) * rightOffset
           );
 
-          // Camera sits opposite to lookDir on the sphere around pivotVec!
-          // When looking UP (camPitch < 0 -> lookDirY > 0), camera moves gently lower while
-          // safeDist smoothly glides along the terrain/wall boundary with ZERO discrete snap!
           camDirVec.set(-lookDirX, -lookDirY, -lookDirZ).normalize();
           const safeDist = findSafeCameraDistance(pivotVec, camDirVec, targetDist);
-          const distLambda = safeDist < smoothCamDist ? 26 : 7;
+          const distLambda = safeDist < smoothCamDist ? 26 : 8;
           smoothCamDist = damp(smoothCamDist, safeDist, distLambda, dt);
 
           camera.position.copy(pivotVec).addScaledVector(camDirVec, smoothCamDist);
-          // Smooth forward look target using pure spherical vector (NO exploding tan()!)
           const targetLookX = pivotVec.x + lookDirX * 18;
           const targetLookY = pivotVec.y + lookDirY * 18;
           const targetLookZ = pivotVec.z + lookDirZ * 18;
@@ -761,6 +845,7 @@ export const HongKongCanvas: React.FC = () => {
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('wheel', onWheel);
       const resources = new Set<THREE.Material | THREE.Texture | THREE.BufferGeometry>();
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {

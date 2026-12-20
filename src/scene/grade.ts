@@ -1,12 +1,35 @@
 import * as THREE from 'three';
 import { grade } from '../data/centralHeights';
+import { CENTRAL_PIERS, Pt2 } from '../data/realCentralGIS';
+
+function pointInPoly(x: number, z: number, pts: Pt2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0], zi = pts[i][1], xj = pts[j][0], zj = pts[j][1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-9) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function pierDeckY(x: number, z: number): number {
+  if (z > -320 || x < 160) return 0;
+  for (let idx = 0; idx < CENTRAL_PIERS.length; idx++) {
+    if (pointInPoly(x, z, CENTRAL_PIERS[idx].pts)) {
+      // Piers 9 & 10 (indices 0, 1) have a 2.5cm raised timber boardwalk over the 0.20m granite pier deck
+      return idx <= 1 ? 0.225 : 0.2;
+    }
+  }
+  return 0;
+}
 
 // Uniform cubic B-spline. The same surface drives feet, roads, props and foundations.
 function blend(a: number,b: number,c: number,d: number,t: number) {
   return (a*(1-t)**3 + b*(4-6*t*t+3*t**3) + c*(1+3*t+3*t*t-3*t**3) + d*t**3)/6;
 }
 export function ground(x: number,z: number) {
-  if (z<=-210) return 0;
+  if (z<=-210) return pierDeckY(x, z);
   const u=THREE.MathUtils.clamp((x+600)/30,1,38.99);
   const v=THREE.MathUtils.clamp((z+240)/30,1,28.99);
   const i=Math.floor(u), j=Math.floor(v);
