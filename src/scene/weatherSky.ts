@@ -94,49 +94,64 @@ export function createVictoriaHarbourWater() {
 
       float waveHeight(vec2 p, float t) {
         float w = 0.0;
-        w += sin(p.x * 0.09 + t * 1.05 + p.y * 0.03) * 0.45;
-        w += sin(p.y * 0.16 - t * 1.45 + p.x * 0.05) * 0.35;
-        w += sin((p.x - p.y) * 0.24 + t * 1.85) * 0.2;
+        // 5-octave Victoria Harbour chop: broad harbour swell + wind-driven cross-ripples + fine capillary glints
+        w += sin(p.x * 0.075 + t * 0.92 + p.y * 0.032) * 0.38;
+        w += sin(p.y * 0.145 - t * 1.28 + p.x * 0.058) * 0.28;
+        w += sin((p.x - p.y) * 0.26 + t * 1.68) * 0.16;
+        w += sin((p.x * 0.58 + p.y * 0.44) - t * 2.35) * 0.095;
+        w += sin((p.x * 1.18 - p.y * 0.92) + t * 3.15) * 0.045;
         return w;
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float eps = 0.45;
+        float eps = 0.32;
         float h0 = waveHeight(p, uTime);
         float hx = waveHeight(p + vec2(eps, 0.0), uTime);
         float hz = waveHeight(p + vec2(0.0, eps), uTime);
-        vec3 n = normalize(vec3((h0 - hx) * 0.22, 1.0, (h0 - hz) * 0.22));
+        vec3 n = normalize(vec3((h0 - hx) * 0.32, 1.0, (h0 - hz) * 0.32));
 
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.6);
 
-        // Base harbour depth + sky Fresnel
-        vec3 col = mix(uBaseColor, uSkyHorizon * 0.92, clamp(fresnel * 0.82, 0.0, 0.85));
+        // Deep Victoria Harbour jade-slate absorption + crisp grazing sky Fresnel
+        vec3 col = mix(uBaseColor, uSkyHorizon * 0.96, clamp(fresnel * 0.86, 0.0, 0.88));
 
-        // Keep the water optically distinct from the bright horizon at grazing angles.
-        col *= mix(vec3(0.56,0.81,0.88),vec3(0.87,0.95,1.0),0.5+0.5*h0);
-        col += vec3(0.03,0.055,0.068) * max(0.0,sin(p.y*2.8+p.x*.54+uTime*1.4)+h0-.6);
-        // Vertical shimmering Kowloon skyline reflection columns across the harbour
-        float klnMask = (1.0 - smoothstep(-620.0, -360.0, p.y)) * smoothstep(-1450.0, -1200.0, p.y);
-        float ripple = sin(p.y * 3.7 + p.x * 0.35 + uTime * 1.7)
-                     + sin(p.y * 1.13 - p.x * 0.67 - uTime * 2.1) + h0;
-        float bearing = viewDir.x / max(abs(viewDir.z), 0.35) + ripple * 0.026;
+        // Optical depth modulation + wind-driven crest sparkle
+        col *= mix(vec3(0.58, 0.83, 0.88), vec3(0.9, 0.97, 1.0), 0.5 + 0.5 * h0);
+        float crest = max(0.0, sin(p.y * 2.6 + p.x * 0.62 + uTime * 1.5) + h0 - 0.52);
+        col += vec3(0.035, 0.062, 0.075) * crest;
+
+        // Vertical shimmering Kowloon skyline reflection columns across Victoria Harbour
+        float klnMask = (1.0 - smoothstep(-620.0, -350.0, p.y)) * smoothstep(-1480.0, -1180.0, p.y);
+        float ripple = sin(p.y * 3.8 + p.x * 0.38 + uTime * 1.75)
+                     + sin(p.y * 1.24 - p.x * 0.72 - uTime * 2.15) + h0;
+        float bearing = viewDir.x / max(abs(viewDir.z), 0.35) + ripple * 0.024;
         float warm = pow(0.5 + 0.5 * sin(bearing * 47.0 + sin(bearing * 19.0)), 6.0);
         float cool = pow(0.5 + 0.5 * cos(bearing * 31.0), 5.0);
-        float shimmer = smoothstep(-0.55, 1.6, ripple);
-        col += (vec3(0.86, 0.53, 0.25) * warm + uHighlightColor * cool)
-             * (0.07 + 0.48 * shimmer) * klnMask * (0.08 + uNeonStrength * 0.52);
+        float shimmer = smoothstep(-0.5, 1.55, ripple);
+        col += (vec3(0.88, 0.55, 0.26) * warm + uHighlightColor * cool)
+             * (0.08 + 0.52 * shimmer) * klnMask * (0.1 + uNeonStrength * 0.55);
+
+        // Warm Central Star Ferry Pier 7 / Maritime Museum / Pier 9-10 waterfront light reflections!
+        float pier7Prox = exp(-length((p - vec2(205.0, -545.0)) / vec2(58.0, 52.0)));
+        float pier8Prox = exp(-length((p - vec2(298.0, -505.0)) / vec2(52.0, 48.0)));
+        float pier9Prox = exp(-length((p - vec2(362.0, -432.0)) / vec2(62.0, 38.0)));
+        float pier10Prox = exp(-length((p - vec2(386.0, -354.0)) / vec2(62.0, 38.0)));
+        float pierGlow = (pier7Prox + pier8Prox * 0.85) * (0.45 + 0.55 * shimmer);
+        float canopyGlow = (pier9Prox + pier10Prox) * (0.42 + 0.58 * shimmer);
+        col += vec3(0.95, 0.68, 0.32) * pierGlow * (0.09 + uNeonStrength * 0.34);
+        col += vec3(0.76, 0.88, 0.96) * canopyGlow * (0.07 + uNeonStrength * 0.28);
 
         // Solar / lunar specular glitter path
         vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 72.0);
-        col += uSunColor * spec * 0.95;
+        float spec = pow(max(dot(n, halfVec), 0.0), 86.0);
+        col += uSunColor * spec * 1.05;
 
         // Atmospheric distance fade into horizon
         float dist = length(cameraPosition - vWorldPos);
-        float horizonFade = smoothstep(520.0, 2200.0, dist);
-        col = mix(col, uSkyHorizon * 0.78, horizonFade * 0.85);
+        float horizonFade = smoothstep(560.0, 2250.0, dist);
+        col = mix(col, uSkyHorizon * 0.8, horizonFade * 0.85);
 
         gl_FragColor = vec4(col, 1.0);
       }

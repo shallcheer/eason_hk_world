@@ -1,5 +1,6 @@
 import { ground, hillMesh, drape } from './grade';
-import { Details, Shopfronts, bankTower, hsbc, garden, walkway, streetEdges, ferryTerminal, hillside } from './architecture';
+import { Details, Shopfronts, bankTower, hsbc, garden, walkway, streetEdges, hillside } from './architecture';
+import { buildCentralHarbourfront } from './harbourfront';
 import { northProfile, southProfile } from '../data/centralHeights';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -42,7 +43,11 @@ export interface SeatSpot {
 export const CENTRAL_SEAT_SPOTS: SeatSpot[] = [
   { x: -125.2, z: 15.6, yaw: Math.PI + 0.22, label: { 'zh-HK': '畢打街巴士站長椅', 'zh-CN': '毕打街巴士站长椅', en: 'Pedder St Bus Stop Bench' } },
   { x: -174.8, z: 34.1, yaw: 0.22, label: { 'zh-HK': '置地廣場巴士站長椅', 'zh-CN': '置地广场巴士站长椅', en: 'Landmark Bus Stop Bench' } },
-  { x: 46.2, z: -482.5, yaw: 0, label: { 'zh-HK': '天星碼頭海濱長椅', 'zh-CN': '天星码头海滨长椅', en: 'Star Ferry Harbour Bench' } },
+  { x: 152.5, z: -514.2, yaw: -0.38, label: { 'zh-HK': '天星碼頭海濱木長椅', 'zh-CN': '天星码头海滨木长椅', en: 'Star Ferry Promenade Bench' } },
+  { x: 176.0, z: -504.2, yaw: -0.38, label: { 'zh-HK': '七號碼頭鐘樓前長椅', 'zh-CN': '七号码头钟楼前长椅', en: 'Pier 7 Clock Tower Bench' } },
+  { x: 238.0, z: -479.8, yaw: -0.38, label: { 'zh-HK': '中環碼頭海濱觀景椅', 'zh-CN': '中环码头海滨观景椅', en: 'Central Piers Plaza Bench' } },
+  { x: 256.0, z: -472.2, yaw: -0.38, label: { 'zh-HK': '海事博物館海傍長椅', 'zh-CN': '海事博物馆海傍长椅', en: 'Maritime Museum Harbour Bench' } },
+  { x: 351.8, z: -423.4, yaw: 0.33, label: { 'zh-HK': '九號碼頭玻璃長廊長椅', 'zh-CN': '九号码头玻璃长廊长椅', en: 'Pier 9 Canopy Harbour Bench' } },
   { x: 64.5, z: -492.5, yaw: 0, label: { 'zh-HK': '維港海傍木長椅', 'zh-CN': '维港海傍木长椅', en: 'Harbour Promenade Bench' } },
   { x: 92.0, z: -491.5, yaw: 0, label: { 'zh-HK': '海濱觀景長椅', 'zh-CN': '海滨观景长椅', en: 'Waterfront Bench' } },
   { x: 236.0, z: -358.0, yaw: -0.65, label: { 'zh-HK': '摩天輪海濱廣場長椅', 'zh-CN': '摩天轮海滨广场长椅', en: 'Observation Wheel Bench' } },
@@ -75,11 +80,19 @@ export const CENTRAL_CURATED_SPOTS: CentralCuratedSpot[] = [
   },
   {
     id: 'star_ferry',
-    name: { 'zh-HK': '中環天星碼頭海濱', 'zh-CN': '中环天星码头海滨', en: 'Central Star Ferry Pier' },
-    subtitle: { 'zh-HK': '正北跨海遠眺九龍 ICC 與獅子山，背後 Two IFC', 'zh-CN': '正北跨海远眺九龙 ICC 与狮子山，背后 Two IFC', en: 'North view of Kowloon & ICC, Two IFC behind' },
-    alternate: { x:145, z:-495, yaw:-1.15, pitch:-.195 },
-    x: 153, z: -506, yaw: 0.07, pitch: -0.055,
+    name: { 'zh-HK': '中環天星碼頭 · 七號碼頭', 'zh-CN': '中环天星码头 · 七号码头', en: 'Central Star Ferry Pier 7' },
+    subtitle: { 'zh-HK': '愛德華復興鐘樓、晨星號天星小輪與海濱花崗岩長廊', 'zh-CN': '爱德华复兴钟楼、晨星号天星小轮与海滨花岗岩长廊', en: 'Edwardian Clock Tower, Morning Star Ferry & granite promenade' },
+    alternate: { x: 242, z: -482, yaw: 0.62, pitch: -0.06 },
+    x: 154, z: -506, yaw: -0.92, pitch: -0.06,
     color: '#2dd4bf',
+  },
+  {
+    id: 'central_pier_9',
+    name: { 'zh-HK': '中環九號碼頭 · 玻璃拱頂長廊', 'zh-CN': '中环九号码头 · 玻璃拱顶长廊', en: 'Central Pier 9 Canopy' },
+    subtitle: { 'zh-HK': '可步行白色弧形玻璃天幕公眾碼頭、海上巨人號巨錨與海事博物館', 'zh-CN': '可步行白色弧形玻璃天幕公众码头、海上巨人号巨锚与海事博物馆', en: 'Walkable white arched glass canopy pier, Anchor Plaza & Maritime Museum' },
+    alternate: { x: 300, z: -435, yaw: -0.55, pitch: -0.05 },
+    x: 319, z: -418.4, yaw: -1.254, pitch: -0.04,
+    color: '#38bdf8',
   },
   {
     id: 'observation_wheel',
@@ -392,11 +405,18 @@ export const landPoly: Pt2[] = [
 ];
 
 export function onCentralGround(x: number, z: number) {
-  return x >= -465 && x <= 450 && z >= -555 && z <= 460 &&
+  return x >= -465 && x <= 450 && z >= -595 && z <= 460 &&
     (z > -180 || pointInPoly2D(x, z, landPoly) || CENTRAL_PIERS.some(p => pointInPoly2D(x, z, p.pts)));
 }
 
-const buildingColliders = CENTRAL_BUILDINGS.filter(b => b.id !== 295407347 && b.h >= 6.5 && b.area >= 45).map(({ pts }) => {
+// Bespoke harbourfront buildings replaced by high-craft Pier 7/8/9/10 module
+const BESPOKE_HARBOUR_IDS = new Set([1483823685, 31821670, 1481059280, 1481059279, 1114868226, 1114868223]);
+// Pier 9 & 10 canopies + elevated Pier 7/8 open-colonnade link bridges are walkable underneath!
+const WALKABLE_HARBOUR_IDS = new Set([1114868226, 1114868223, 1481059280, 1481059279]);
+
+const buildingColliders = CENTRAL_BUILDINGS.filter(
+  b => b.id !== 295407347 && !WALKABLE_HARBOUR_IDS.has(b.id) && b.h >= 6.5 && b.area >= 45
+).map(({ pts }) => {
   const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
   return { pts, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
 });
@@ -408,7 +428,6 @@ function block(x:number,z:number,w:number,d:number,angle=0,dest=buildingCollider
   dest.push({pts,minX:x-r,maxX:x+r,minZ:z-r,maxZ:z+r});
 }
 block(212,177,18,11);
-block(207,-544,23.6,62,-.39);
 block(260.7,-361.6,26,13,.25);
 for(const sx of [-1,1]){
   for(const x of [-32,-12,8,28])block(39+.968*x-.252*sx*30,213+.252*x+.968*sx*30,4.2,2,-.255);
@@ -451,9 +470,9 @@ export function resolvePolygonCollisions(
   colliders: PolyCollider[],
   radius = 0.72
 ) {
-  // Keep within our ~920m x 960m real Central walkable bounds (including piers!)
+  // Keep within our ~920m x 1055m real Central walkable bounds (including full Pier 7/8/9/10 decks!)
   pos.x = Math.max(-465, Math.min(450, pos.x));
-  pos.z = Math.max(-555, Math.min(460, pos.z));
+  pos.z = Math.max(-595, Math.min(460, pos.z));
 
   for (let pass = 0; pass < 2; pass++) {
     for (const c of colliders) {
@@ -531,7 +550,19 @@ export function findNearestCentralStreet(x: number, z: number, lang: 'zh-HK' | '
 }
 
 export function findNearbyCentralBuilding(x: number, z: number, lang: 'zh-HK' | 'zh-CN' | 'en'): string | null {
-  // Check waterfront wheel first
+  // Check iconic harbourfront piers & wheel first
+  if (Math.hypot(x - 204, z - -536) < 48) {
+    return lang === 'en' ? 'Central Star Ferry Pier 7' : '中環天星碼頭 · 七號碼頭';
+  }
+  if (Math.hypot(x - 294, z - -498) < 44) {
+    return lang === 'en' ? 'Hong Kong Maritime Museum (Pier 8)' : '香港海事博物館 · 八號碼頭';
+  }
+  if (Math.hypot(x - 350, z - -428) < 38) {
+    return lang === 'en' ? 'Central Public Pier 9' : '中環九號碼頭 · 玻璃拱頂';
+  }
+  if (Math.hypot(x - 376, z - -350) < 38) {
+    return lang === 'en' ? 'Central Public Pier 10' : '中環十號碼頭 · 公眾碼頭';
+  }
   if (Math.hypot(x - 260.7, z - -361.6) < 42) {
     return lang === 'en' ? 'Hong Kong Observation Wheel' : '香港摩天輪 · 中環海濱';
   }
@@ -560,7 +591,7 @@ export interface CentralWorldHandles {
   roadMaterials: THREE.MeshStandardMaterial[];
   foliageMaterials: THREE.MeshStandardMaterial[];
   lampLights: THREE.PointLight[];
-  update: (dt: number, elapsed: number, neonStrength: number, season: SeasonType) => void;
+  update: (dt: number, elapsed: number, neonStrength: number, season: SeasonType, hourOfDay?: number) => void;
 }
 
 export function buildCentralWorld(): CentralWorldHandles {
@@ -606,52 +637,15 @@ export function buildCentralWorld(): CentralWorldHandles {
     root.add(new THREE.Mesh(hillMesh(),sidewalkMat));
   }
 
-  // Real Central Ferry Piers (中環天星碼頭, 8/9/10號碼頭) jutting out over Victoria Harbour
-  const pierGeos: THREE.BufferGeometry[] = [];
-  for (const pier of CENTRAL_PIERS) {
-    const pg = buildPolygonPrismGeometry(pier.pts, -3.5, 0.16, 12, 4, true);
-    if (pg) pierGeos.push(pg);
-  }
-  if (pierGeos.length > 0) {
-    const mergedPiers = mergeGeometries(pierGeos);
-    if (mergedPiers) {
-      const pierMesh = new THREE.Mesh(
-        mergedPiers,
-        new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.55, metalness: 0.18 })
-      );
-      root.add(pierMesh);
-    }
-  }
-
-  // Classic HK Dark-Green Waterfront Railing along the real Central coastline
-  if (coastPts.length >= 2) {
-    const railGeos: THREE.BufferGeometry[] = [];
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x194c40, roughness: 0.4, metalness: 0.55 });
-    for (let i = 0; i < coastPts.length - 1; i++) {
-      const [x0, z0] = coastPts[i];
-      const [x1, z1] = coastPts[i + 1];
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      if (len < 1.0) continue;
-      const midX = (x0 + x1) * 0.5;
-      const midZ = (z0 + z1) * 0.5;
-      const ang = Math.atan2(x1 - x0, z1 - z0);
-      if (CENTRAL_PIERS.some(p=>pointInPoly2D(midX,midZ,p.pts))) continue;
-      for (const h of [.32,.66,1.02]){
-        const bar=new THREE.BoxGeometry(.075,.075,len);
-        bar.rotateY(ang);bar.translate(midX,h,midZ);railGeos.push(bar);
-      }
-      const steps=Math.ceil(len/2.1);
-      for(let j=0;j<steps;j++){
-        const post=new THREE.BoxGeometry(.1,1.08,.1);
-        post.translate(x0+(x1-x0)*j/steps,.54,z0+(z1-z0)*j/steps);
-        railGeos.push(post);
-      }
-    }
-    if (railGeos.length > 0) {
-      const mergedRail = mergeGeometries(railGeos);
-      if (mergedRail) root.add(new THREE.Mesh(mergedRail, railMat));
-    }
-  }
+  // High-craft Central Harbourfront (Piers 7/8/9/10, Clock Tower, Moored Star Ferry, Granite Promenade, Seawall & Railings)
+  const harbourfront = buildCentralHarbourfront(
+    neonMaterials,
+    windowMaterials,
+    roadMaterials,
+    lampLights,
+    (x, z, w, d, angle) => block(x, z, w, d, angle, colliders)
+  );
+  root.add(harbourfront.group);
 
   // ========================
   // 2. REAL CENTRAL ROAD NETWORK (REALISTIC HK WIDTHS + SMOOTH MITERED PHOTOREALISTIC ASPHALT)
@@ -874,7 +868,7 @@ export function buildCentralWorld(): CentralWorldHandles {
   };
   const fronts=new Shopfronts(details);
   for (const b of CENTRAL_BUILDINGS) {
-    if(b.id===25604760)continue;
+    if (b.id === 25604760 || BESPOKE_HARBOUR_IDS.has(b.id)) continue;
     const levels=b.pts.map(([x,z])=>ground(x,z));
     const yMin=Math.min(...levels), yMax=Math.max(...levels);
     const base=ground(b.cx,b.cz);
@@ -1000,7 +994,6 @@ export function buildCentralWorld(): CentralWorldHandles {
   }
   hsbc(details);bankTower(root,details,styleMaterials.boc);walkway(details);
   hillside(details, (x,z,w,d,angle) => block(x,z,w,d,angle,colliders));
-  ferryTerminal(root, details);
 
   // Luminous crown accents on real Two IFC (11.0, -346.6, h=415.8)
   {
@@ -1301,8 +1294,9 @@ export function buildCentralWorld(): CentralWorldHandles {
     winter: new THREE.Color('#27403e'),
   };
 
-  const update = (dt: number, elapsed: number, neonStrength: number, season: SeasonType) => {
+  const update = (dt: number, elapsed: number, neonStrength: number, season: SeasonType, hourOfDay = 17.5) => {
     streetProps.update(elapsed);
+    harbourfront.update(elapsed, hourOfDay, neonStrength);
     // Smoothly turn the real Hong Kong Observation Wheel!
     if (wheelRotor) {
       wheelRotor.rotation.z = elapsed * 0.036;

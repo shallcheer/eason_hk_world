@@ -451,7 +451,7 @@ export const HongKongCanvas: React.FC = () => {
       }
 
       // 2. Update World & Rain
-      world.update(dt, elapsed, atmo.neonStrength, st.season);
+      world.update(dt, elapsed, atmo.neonStrength, st.season, st.hourOfDay);
       const rainCenterX = st.screen === 'title' ? 85 : playerPos.x;
       const rainCenterZ = st.screen === 'title' ? -470 : playerPos.z;
       rain.lines.position.y = st.screen === 'playing' ? playerPos.y : 0;
@@ -473,10 +473,10 @@ export const HongKongCanvas: React.FC = () => {
           visible: false,
           headLookYaw: 0,
         });
-        const cx = 120 + Math.sin(elapsed * 0.08) * 120;
-        const cz = -468 + Math.cos(elapsed * 0.06) * 16;
-        camera.position.set(cx, 18 + Math.sin(elapsed * 0.2) * 2.5, cz);
-        camera.lookAt(cx * 0.35, 36, -1080);
+        const cx = 148 + Math.sin(elapsed * 0.08) * 34;
+        const cz = -516 + Math.cos(elapsed * 0.06) * 14;
+        camera.position.set(cx, 12.5 + Math.sin(elapsed * 0.2) * 1.8, cz);
+        camera.lookAt(218, 8.5, -536);
       } else {
         let moveSpeed = 0;
         let isRunning = false;
