@@ -73,12 +73,12 @@ export const HongKongCanvas: React.FC = () => {
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     Object.assign(sunLight.shadow.camera, {
-      left: -110,
-      right: 110,
-      top: 110,
-      bottom: -110,
+      left: -165,
+      right: 165,
+      top: 165,
+      bottom: -165,
       near: 2,
-      far: 1150,
+      far: 1200,
     });
     sunLight.shadow.camera.updateProjectionMatrix();
     sunLight.shadow.normalBias = 0.12;
@@ -506,7 +506,7 @@ export const HongKongCanvas: React.FC = () => {
       }
 
       bloomPass.strength = st.settings.bloom
-        ? THREE.MathUtils.lerp(bloomPass.strength, 0.16 + atmo.neonStrength * 0.12, lerpRate)
+        ? THREE.MathUtils.lerp(bloomPass.strength, 0.08 + atmo.neonStrength * 0.14, lerpRate)
         : 0;
 
       if (st.waypoint && st.screen === 'playing') {

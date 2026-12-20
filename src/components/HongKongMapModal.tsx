@@ -107,12 +107,26 @@ export const HongKongMapModal: React.FC = () => {
   }, [lang]);
 
   // Search results across ALL curated spots, parks/wheel, piers, 340 real buildings, 195 real POIs & street names!
+  // Supports Traditional Chinese, Simplified Chinese & English keywords seamlessly.
   const searchResults = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
+    const norm = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/汇丰/g, '滙豐')
+        .replace(/匯豐/g, '滙豐')
+        .replace(/中环/g, '中環')
+        .replace(/兰桂坊/g, '蘭桂坊')
+        .replace(/摩天轮/g, '摩天輪')
+        .replace(/码头/g, '碼頭')
+        .replace(/毕打/g, '畢打')
+        .replace(/德辅/g, '德輔')
+        .replace(/遮打/g, '遮打')
+        .replace(/博物馆/g, '博物館');
+    const q = norm(searchText.trim());
     if (!q) return [];
     const out: MapSelection[] = [];
     for (const spot of CENTRAL_CURATED_SPOTS) {
-      if (`${spot.name['zh-HK']} ${spot.name['zh-CN']} ${spot.name.en}`.toLowerCase().includes(q)) {
+      if (norm(`${spot.name['zh-HK']} ${spot.name['zh-CN']} ${spot.name.en}`).includes(q)) {
         out.push({
           x: spot.x,
           z: spot.z,
@@ -123,7 +137,7 @@ export const HongKongMapModal: React.FC = () => {
       }
     }
     for (const park of CENTRAL_PARKS) {
-      if (`${park.zh} ${park.en}`.toLowerCase().includes(q) && park.pts.length > 0) {
+      if (norm(`${park.zh} ${park.en}`).includes(q) && park.pts.length > 0) {
         const cx = park.pts.reduce((s, p) => s + p[0], 0) / park.pts.length;
         const cz = park.pts.reduce((s, p) => s + p[1], 0) / park.pts.length;
         out.push({
@@ -136,7 +150,7 @@ export const HongKongMapModal: React.FC = () => {
       }
     }
     for (const sl of streetLabels) {
-      if (sl.label.toLowerCase().includes(q)) {
+      if (norm(sl.label).includes(q)) {
         out.push({
           x: sl.x,
           z: sl.z,
@@ -1037,9 +1051,19 @@ export const HongKongMapModal: React.FC = () => {
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') setModal('none');
+                    if (e.key === 'Escape') {
+                      setModal('none');
+                    } else if (e.key === 'Enter' && searchResults.length > 0) {
+                      const top = searchResults[0];
+                      setSelection(top);
+                      setView((v) => ({ ...v, cx: top.x, cz: top.z, zoom: Math.max(v.zoom, 2.2) }));
+                    }
                   }}
-                  placeholder="搜尋真實樓宇 / 商舖（如 IFC、滙豐、蘭桂坊、7-11）"
+                  placeholder={
+                    lang === 'en'
+                      ? 'Search Central buildings / streets (IFC, HSBC, Pier 7...)'
+                      : '搜尋真實樓宇 / 商舖（如 IFC、滙豐、蘭桂坊、天星碼頭）'
+                  }
                   style={{
                     width: '100%',
                     boxSizing: 'border-box',
@@ -1064,6 +1088,7 @@ export const HongKongMapModal: React.FC = () => {
                         setSelection(res);
                         setView((v) => ({ ...v, cx: res.x, cz: res.z, zoom: Math.max(v.zoom, 2.2) }));
                       }}
+                      onDoubleClick={() => jumpToSelection(res)}
                       style={{
                         textAlign: 'left',
                         padding: '7px 10px',

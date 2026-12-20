@@ -2,6 +2,7 @@ import { ground, hillMesh, drape } from './grade';
 import { Details, Shopfronts, bankTower, hsbc, garden, walkway, streetEdges, hillside } from './architecture';
 import { buildCentralHarbourfront } from './harbourfront';
 import { buildVictoriaHarbourPanorama } from './victoriaPanorama';
+import { buildHongKongFoliage } from './hkFoliage';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -531,6 +532,25 @@ export function resolvePolygonCollisions(
   }
 }
 
+const STREET_EN_FALLBACK: Record<string, string> = {
+  '畢打街': 'Pedder Street',
+  '德輔道中': 'Des Voeux Road Central',
+  '皇后大道中': "Queen's Road Central",
+  '干諾道中': 'Connaught Road Central',
+  '德己立街': "D'Aguilar Street",
+  '遮打道': 'Chater Road',
+  '民光街': 'Man Kwong Street',
+  '民耀街': 'Man Yiu Street',
+  '民祥街': 'Man Cheung Street',
+  '耀星街': 'Yiu Sing Street',
+  '金融街': 'Finance Street',
+  '龍和道': 'Lung Wo Road',
+  '雪廠街': 'Ice House Street',
+  '昃臣道': 'Jackson Road',
+  '美利道': 'Murray Road',
+  '紅棉路': 'Cotton Tree Drive',
+};
+
 export function findNearestCentralStreet(x: number, z: number, lang: 'zh-HK' | 'zh-CN' | 'en'): string | null {
   let bestD = 34;
   let bestName: string | null = null;
@@ -546,7 +566,7 @@ export function findNearestCentralStreet(x: number, z: number, lang: 'zh-HK' | '
       const d = Math.hypot(x - (ax + abx * t), z - (az + abz * t));
       if (d < bestD) {
         bestD = d;
-        bestName = lang === 'en' ? r.en || r.zh : r.zh || r.en;
+        bestName = lang === 'en' ? r.en || STREET_EN_FALLBACK[r.zh] || r.zh : r.zh || r.en;
       }
     }
   }
@@ -795,14 +815,8 @@ export function buildCentralWorld(): CentralWorldHandles {
           if(park.zh==='遮打花園' && (Math.abs(tx-212)<23 || Math.abs(tz-192)<6 || Math.abs(tz-166)<5))continue;
           const x=tx+3*Math.sin(tx*7+tz),z=tz+4*Math.cos(tx+tz*6);
           if(!pointInPoly2D(x,z,park.pts)||!onCentralGround(x,z))continue;
-          const size=1.15+.45*Math.sin(x*z);
+          const size=1.08+.36*Math.sin(x*z);
           treeCoords.push([x,z,size]);
-          for(let k=0;k<7;k++){
-            const a=k*2.4,r=size*(1.24+.47*Math.cos(k*2));
-            const end:[number,number,number]=[x+Math.sin(a)*r,ground(x,z)+(4.3+Math.cos(k))*size,z+Math.cos(a)*r];
-            details.bar([x,ground(x,z)+2.5*size,z],end,.16*size,0x514033);
-            details.box(...end,3.8*size,2.3*size,3.5*size,[0x345d34,0x507538,0x274d36,0x668043][k%4],a,'leaf');
-          }
         }
       }
     }
@@ -817,44 +831,23 @@ export function buildCentralWorld(): CentralWorldHandles {
     }
   }
 
-  // Batch all Hong Kong trees into just 2 InstancedMeshes (1 trunks + 1 canopies)!
-  if (treeCoords.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.18, 0.28, 3.6, 6),
-      new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.92 }),
-      treeCoords.length
-    );
-    const leafMat = new THREE.MeshStandardMaterial({
-      color: 0x35614a,
-      emissive: 0x0d1c15,
-      emissiveIntensity: 0.45,
-      roughness: 0.85,
-    });
-    foliageMaterials.push(leafMat);
-    const canopyInst = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1.38, 1),
-      leafMat,
-      treeCoords.length
-    );
-    const dummy = new THREE.Object3D();
-    treeCoords.forEach(([tx, tz, sc], idx) => {
-      block(tx, tz, 0.56 * sc, 0.56 * sc, 0, colliders);
-      dummy.position.set(tx, ground(tx,tz)+1.8 * sc, tz);
-      dummy.scale.set(sc, sc, sc);
-      dummy.rotation.set(0, idx * 0.7, 0);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(tx, ground(tx,tz)+4.3 * sc, tz);
-      dummy.scale.set(sc * 1.15, sc * 0.9, sc * 1.15);
-      dummy.updateMatrix();
-      canopyInst.setMatrixAt(idx, dummy.matrix);
-    });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    canopyInst.instanceMatrix.needsUpdate = true;
-    root.add(trunkInst);
-    root.add(canopyInst);
-  }
+  // Real Botanical Hong Kong Banyan Trees & Waterfront Royal Palms (ZERO plastic icosahedron spheres!)
+  const palmCoords: [number, number, number][] = [
+    // Hong Kong Observation Wheel / AIA Vitality Park waterfront palms
+    [226, -340, 1.05], [238, -325, 1.12], [254, -314, 1.0], [274, -314, 1.08], [290, -326, 1.02],
+    [296, -348, 1.1], [295, -372, 1.05], [284, -392, 1.0], [234, -384, 1.08], [224, -364, 1.02],
+    // Man Kwong Street & Central Harbourfront Promenade palm accents
+    [136, -514, 0.96], [116, -522, 1.02], [96, -528, 0.98], [58, -538, 1.05],
+    [252, -456, 0.96], [298, -424, 1.02], [322, -378, 1.04],
+    // Chater Garden stately palm accents
+    [188, 152, 1.0], [236, 152, 1.02], [188, 202, 0.98], [236, 202, 1.0],
+  ];
+  const hkFoliage = buildHongKongFoliage(
+    treeCoords,
+    palmCoords,
+    (x, z, w, d, angle) => block(x, z, w, d, angle, colliders)
+  );
+  root.add(hkFoliage.group);
 
   // ========================
   // 4. 340 REAL CENTRAL HONG KONG EXTRUDED POLYGON BUILDINGS + LIT GROUND-FLOOR SHOP SKIRTS
@@ -947,15 +940,15 @@ export function buildCentralWorld(): CentralWorldHandles {
     return mat;
   };
 
-  const officeTex=createBuildingWindowTextures(308,'skyscraper');
+  // Use real photorealistic architectural facade textures for commercial towers (eliminates black-box daytime yellow squares!)
   const styleMaterials: Record<BuildingStyle, THREE.MeshStandardMaterial> = {
-    ifc: makePhotoMat(glassTex, 0xd8ebfc, 0xfff0d4, 0.22, 0.56),
+    ifc: makePhotoMat(glassTex, 0xdcecf8, 0xfff0d4, 0.22, 0.54),
     jardine: makePhotoMat(jardineTex, 0xe8ecf0, 0xffe4b3, 0.34, 0.44),
-    hsbc: makePhotoMat(glassTex, 0xc4d4e4, 0xf0f6ff, 0.24, 0.64),
-    boc: makePhotoMat(glassTex, 0xadc9e6, 0xd8efff, 0.18, 0.68),
-    glass_tower: makePhotoMat(glassTex, 0xcad6e2, 0xffe6bd, 0.26, 0.48),
+    hsbc: makePhotoMat(glassTex, 0xcad9e6, 0xf0f6ff, 0.24, 0.6),
+    boc: makePhotoMat(glassTex, 0xb6d0e8, 0xd8efff, 0.18, 0.64),
+    glass_tower: makePhotoMat(glassTex, 0xcfdbe6, 0xffe6bd, 0.26, 0.46),
     heritage: makePhotoMat(heritageTex, 0xf2ece2, 0xffe0aa, 0.62, 0.14),
-    commercial: makePhotoMat(officeTex, 0xdcdad4, 0xffe0b0, 0.46, 0.24),
+    commercial: makePhotoMat(glassTex, 0xd8d7d2, 0xffe2b3, 0.38, 0.32),
     lowrise: makePhotoMat(tongLauTex, 0xe6e0d6, 0xffd599, 0.58, 0.12),
     pier: makePhotoMat(heritageTex, 0xd4dde6, 0xe0f0ff, 0.48, 0.22),
   };
@@ -1027,71 +1020,126 @@ export function buildCentralWorld(): CentralWorldHandles {
 
   // ========================
   // 5. SCULPTED 60M HONG KONG OBSERVATION WHEEL (香港摩天輪) AT REAL (260.7, -361.6)
+  // Authentic pearl-white panoramic glass capsules, twin truss rim, central hub ring & AIA plaza!
   // ========================
   {
     const wx = 260.7;
     const wz = -361.6;
     const wheelGroup = new THREE.Group();
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.72, roughness: 0.28 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe6ecf2, metalness: 0.68, roughness: 0.28 });
     const glowRimMat = new THREE.MeshStandardMaterial({
-      color: 0xffe8c2,
-      emissive: 0xd9a760,
-      emissiveIntensity: 0.62,
-      roughness: 0.35,
-      metalness: 0.5,
+      color: 0xfff0d6,
+      emissive: 0xe5b869,
+      emissiveIntensity: 0.72,
+      roughness: 0.32,
+      metalness: 0.45,
     });
+    neonMaterials.push(glowRimMat);
 
-    // A-frame support legs
-    for (const side of [-4.5, 4.5]) {
-      for (const tilt of [-0.28, 0.28]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 36, 8), steelMat);
+    // Manicured AIA Vitality Park landscaped circular lawn apron surrounding the wheel plaza
+    const lawnMat = new THREE.MeshStandardMaterial({ color: 0x2f5a38, roughness: 0.9 });
+    foliageMaterials.push(lawnMat);
+    const lawn = new THREE.Mesh(new THREE.CylinderGeometry(36, 36.5, 0.08, 36), lawnMat);
+    lawn.position.set(0, 0.03, 0);
+    lawn.receiveShadow = true;
+    wheelGroup.add(lawn);
+    const plazaDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(20, 20.4, 0.12, 32),
+      new THREE.MeshStandardMaterial({ color: 0xc9c7c0, roughness: 0.75 })
+    );
+    plazaDeck.position.set(0, 0.06, 0);
+    plazaDeck.receiveShadow = true;
+    wheelGroup.add(plazaDeck);
+
+    // Sleek tapered white tubular A-frame support legs
+    for (const side of [-4.6, 4.6]) {
+      for (const tilt of [-0.27, 0.27]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.68, 36.2, 12), steelMat);
         leg.position.set(tilt * 26, 17, side);
         leg.rotation.z = tilt;
         wheelGroup.add(leg);
       }
     }
 
-    // Rotating wheel rim, spokes & 42 level gondolas (controlled soft architectural glow)
+    // Rotating wheel rim, central hub, slender tension spokes & 42 authentic Hong Kong white panoramic glass capsules!
     const rotor = new THREE.Group();
     rotor.position.set(0, 33, 0);
-    const outerRim = new THREE.Mesh(new THREE.TorusGeometry(27, 0.45, 10, 48), glowRimMat);
-    rotor.add(outerRim);
-    const innerRim = new THREE.Mesh(new THREE.TorusGeometry(21, 0.3, 8, 36), steelMat);
+    for (const zOff of [-1.4, 1.4]) {
+      const outerRim = new THREE.Mesh(new THREE.TorusGeometry(27, 0.34, 10, 56), glowRimMat);
+      outerRim.position.z = zOff;
+      rotor.add(outerRim);
+    }
+    const innerRim = new THREE.Mesh(new THREE.TorusGeometry(21.5, 0.24, 8, 42), steelMat);
     rotor.add(innerRim);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 7.6, 20), steelMat);
+    hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+    const hubGlow = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.18, 8, 24), glowRimMat);
+    hubGlow.position.z = 3.85;
+    rotor.add(hubGlow);
+    const hubGlowBack = hubGlow.clone();
+    hubGlowBack.position.z = -3.85;
+    rotor.add(hubGlowBack);
 
-    const gondolaMat = new THREE.MeshStandardMaterial({
-      color: 0xb63228,
-      emissive: 0x451606,
-      emissiveIntensity: 0.58,
-      roughness: 0.3,
+    // Authentic HK Observation Wheel pearl-white body + panoramic tinted glass wrap + warm night cabin glow
+    const cabinShellMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.28, metalness: 0.24 });
+    const cabinGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x1f3644,
+      emissive: 0xffd89e,
+      emissiveIntensity: 0.55,
+      metalness: 0.58,
+      roughness: 0.16,
     });
+    windowMaterials.push(cabinGlassMat);
 
     for (let i = 0; i < 42; i++) {
       const ang = (i / 42) * Math.PI * 2;
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 27, 5), steelMat);
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 27, 5), steelMat);
       spoke.position.set(Math.cos(ang) * 13.5, Math.sin(ang) * 13.5, 0);
       spoke.rotation.z = ang - Math.PI / 2;
       rotor.add(spoke);
 
-      const pod = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.45, 2.6), gondolaMat);
-      pod.position.set(Math.cos(ang) * 27.2, Math.sin(ang) * 27.2, 0);
-      const windows=new THREE.Mesh(new THREE.BoxGeometry(2.81,1.28,2.68),new THREE.MeshStandardMaterial({color:0x263e4b,metalness:.45,roughness:.19}));
-      windows.position.y=.21;pod.add(windows);
-      pods.push(pod);rotor.add(pod);
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.05, 0.72, 12), cabinShellMat);
+      pod.position.set(Math.cos(ang) * 27.15, Math.sin(ang) * 27.15, 0);
+      // Panoramic curved tinted glass middle band
+      const glassBand = new THREE.Mesh(new THREE.CylinderGeometry(1.24, 1.24, 1.22, 12), cabinGlassMat);
+      glassBand.position.y = 0.08;
+      pod.add(glassBand);
+      // Rounded pearl-white roof cap & slim suspension yoke
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(1.16, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), cabinShellMat);
+      cap.scale.set(1, 0.48, 1);
+      cap.position.y = 0.65;
+      pod.add(cap);
+      const bottomBowl = new THREE.Mesh(new THREE.SphereGeometry(1.06, 12, 6, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), cabinShellMat);
+      bottomBowl.scale.set(1, 0.42, 1);
+      bottomBowl.position.y = -0.34;
+      pod.add(bottomBowl);
+
+      pods.push(pod);
+      rotor.add(pod);
     }
 
-    details.box(wx,1.9,wz,27,3.8,14,0x46606a,.25);
-    details.box(wx,4,wz,28,.35,15,0xd8d6ce,.25);
-    for(let k=0;k<12;k++){
-      const a=k*Math.PI/6;
-      const dot=new THREE.Mesh(new THREE.SphereGeometry(.55,6,5),glowRimMat);
-      dot.position.set(Math.cos(a)*24,Math.sin(a)*24,0);rotor.add(dot);
-    }
+    // Sleek modern glass boarding pavilion beneath the wheel
+    details.box(wx, 1.9, wz, 26.5, 3.6, 13.2, 0x3b5460, 0.25, 'glass');
+    details.box(wx, 3.85, wz, 28.4, 0.36, 14.8, 0xe8e9eb, 0.25);
     wheelGroup.add(rotor);
     wheelGroup.position.set(wx, 0, wz);
     wheelGroup.rotation.y = 0.25;
     root.add(wheelGroup);
     wheelRotor = rotor;
+  }
+
+  // Warm Hong Kong Nightlife Streetlamp Pools along sloped Lan Kwai Fong (D'Aguilar St) so uphill carriageway never goes pitch-black!
+  for (const [lx, lz] of [
+    [-286, 56],
+    [-318, 79],
+    [-352, 102],
+    [-388, 127],
+  ]) {
+    const lkfLight = new THREE.PointLight(0xffcb80, 14, 34, 1.65);
+    lkfLight.position.set(lx, ground(lx, lz) + 5.8, lz);
+    root.add(lkfLight);
+    lampLights.push(lkfLight);
   }
 
   // ========================
@@ -1211,6 +1259,7 @@ export function buildCentralWorld(): CentralWorldHandles {
     for (const fm of foliageMaterials) {
       fm.color.lerp(targetLeaf, Math.min(1, dt * 2.5));
     }
+    hkFoliage.updateSeason(dt, season);
   };
 
   return {

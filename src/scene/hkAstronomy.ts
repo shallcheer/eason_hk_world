@@ -276,8 +276,8 @@ function makeKeyframes(solar: HKSolarTimes): SkyKeyframe[] {
       hemiInt: 1.16,
       waterBase: new THREE.Color('#12496b'),
       waterHi: new THREE.Color('#c2e8fa'),
-      neon: 0.12,
-      windows: 0.08,
+      neon: 0.08,
+      windows: 0.02,
       fogDensity: 0.00056,
     },
     // Luminous Crisp Hong Kong Afternoon (15:00-15:45 — vivid harbour azure + gentle coastal warmth!)
@@ -288,14 +288,14 @@ function makeKeyframes(solar: HKSolarTimes): SkyKeyframe[] {
       skyBottom: new THREE.Color('#557082'),
       fog: new THREE.Color('#b5cee0'),
       sun: new THREE.Color('#ffebca'),
-      sunInt: 2.15,
+      sunInt: 2.25,
       hemiSky: new THREE.Color('#add2ed'),
-      hemiGround: new THREE.Color('#44403c'),
-      hemiInt: 1.12,
+      hemiGround: new THREE.Color('#4d4b47'),
+      hemiInt: 1.24,
       waterBase: new THREE.Color('#114768'),
       waterHi: new THREE.Color('#f5dfb8'),
-      neon: 0.2,
-      windows: 0.16,
+      neon: 0.12,
+      windows: 0.04,
       fogDensity: 0.0006,
     },
     // Golden-Violet Hong Kong Sunset (real today's HK sunset!)
@@ -436,9 +436,9 @@ export function computeAtmosphereState(
     fogDensity *= 0.84;
   }
 
-  // Weather modifiers
-  let roadRoughness = season === 'spring' ? 0.34 : 0.46;
-  let roadMetalness = season === 'spring' ? 0.3 : 0.22;
+  // Weather modifiers (matte dry concrete kills afternoon glare; wet rain stays glossy!)
+  let roadRoughness = season === 'spring' ? 0.48 : 0.72;
+  let roadMetalness = season === 'spring' ? 0.14 : 0.05;
   let rainOpacity = 0;
   let cloudCoverage = season === 'spring' ? 0.56 : season === 'summer' ? 0.42 : 0.36;
 

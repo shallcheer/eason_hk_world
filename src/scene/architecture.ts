@@ -5,7 +5,7 @@ import { ground, bridgeX, bridgeStart, bridgeEnd, deckY } from './grade';
 type V=[number,number,number];
 type Placed={matrix:T.Matrix4,color:number};
 const up=new T.Vector3(0,1,0);
-const ink=0x28343a,steel=0xb5c1c1,stone=0xc5b699;
+const ink=0x28343a,steel=0x9ba6ad,stone=0xc9c2b2;
 export class Details {
   private parts=new Map<string,Placed[]>();
   private obj=new T.Object3D();
@@ -89,13 +89,13 @@ export function hsbc(d:Details){
   const loc=(x:number,y:number,z:number):V=>[39+x*Math.cos(a)+z*Math.sin(a),y0+y,213-x*Math.sin(a)+z*Math.cos(a)];
   for(const side of [-1,1]){
     for(const x of [-32,-12,8,28]){
-      for(const offset of [-1.35,1.35])d.bar(loc(x+offset,-4,side*30),loc(x+offset,177,side*30),1.5,steel);
+      for(const offset of [-1.25,1.25])d.bar(loc(x+offset,-4,side*30),loc(x+offset,177,side*30),1.05,steel);
     }
     for(const y of [12,44,76,108,140,171]){
-      d.box(...loc(0,y,side*30),70,1.5,3,0xb8c5ce,a);
+      d.box(...loc(0,y,side*30),70,1.2,2.4,0x9eaab2,a);
       for(let x=-32;x<28;x+=20){
-        d.bar(loc(x,y+6,side*30),loc(x+10,y,side*30),1.1,steel);
-        d.bar(loc(x+10,y,side*30),loc(x+20,y+6,side*30),1.1,steel);
+        d.bar(loc(x,y+6,side*30),loc(x+10,y,side*30),0.85,steel);
+        d.bar(loc(x+10,y,side*30),loc(x+20,y+6,side*30),0.85,steel);
       }
     }
     for(let i=0;i<41;i++)
@@ -111,34 +111,34 @@ export function hsbc(d:Details){
 }
 
 export function garden(d:Details){
-  // Sunken reflecting basin, stone coping and stepped fountain at the garden axis.
+  // Refined Chater Garden tiered granite reflecting pool, slender mist jets & manicured boxwood hedges
   const y=ground(212,177);
-  d.box(212,y+0.34,177,17,0.6,10,0x377f80,0,'glass');
+  d.box(212,y+0.34,177,17,0.52,10,0x1d4f57,0,'glass');
   for(const side of [-1,1]){
-    d.box(212+side*8.7,y,177,0.55,1.7,11,stone);
-    d.box(212,y,177+side*5.2,17.5,1.7,0.6,stone);
+    d.box(212+side*8.7,y+0.32,177,0.62,0.88,11.1,stone);
+    d.box(212,y+0.32,177+side*5.2,17.5,0.88,0.62,stone);
     for(const dz of [-23,-9,9,23]){
       const x=212+side*15,z=177+dz,h=ground(x,z);
       for(const k of [-1,1])d.box(x,h+0.29,z+k,0.5,0.52,0.23,ink);
-      for(let i=0;i<5;i++)d.box(x-0.32+0.16*i,h+0.58,z,0.13,0.11,2.65,0x986949);
-      d.box(x+side*0.38,h+0.88,z,0.1,0.56,2.65,0x996546);
+      for(let i=0;i<5;i++)d.box(x-0.32+0.16*i,h+0.58,z,0.13,0.11,2.65,0x8b6246);
+      d.box(x+side*0.38,h+0.88,z,0.1,0.56,2.65,0x8b6246);
     }
   }
-  for(let k=0;k<4;k++)d.box(212,y+0.77+k*0.3,177,7-k,0.32,4-0.7*k,0x57757a);
-  for(let k=0;k<18;k++){
-    const a=k*Math.PI/9;
-    let prev:V=[212+3.7*Math.cos(a),y+.64,177+2.5*Math.sin(a)];
-    for(let j=1;j<=10;j++){
-      const t=j/10;
-      const end:V=[212+(3.7-2.5*t)*Math.cos(a),y+.64+9*t-7.4*t*t,177+(2.5-1.5*t)*Math.sin(a)];
-      d.bar(prev,end,.06,0xa9e6ef);prev=end;
+  for(let k=0;k<3;k++)d.box(212,y+0.64+k*0.24,177,6.4-k*1.2,0.24,3.8-0.7*k,0x7d8585);
+  for(let k=0;k<12;k++){
+    const a=k*Math.PI/6;
+    let prev:V=[212+3.4*Math.cos(a),y+.62,177+2.2*Math.sin(a)];
+    for(let j=1;j<=8;j++){
+      const t=j/8;
+      const end:V=[212+(3.4-2.2*t)*Math.cos(a),y+.62+5.8*t-4.9*t*t,177+(2.2-1.3*t)*Math.sin(a)];
+      d.bar(prev,end,.028,0xdceff2);prev=end;
     }
   }
   for(let i=0;i<9;i++){
     const z=154+6*i;
     for(const x of [191,233]){
       const h=ground(x,z);
-      d.box(x,h+0.16,z,2.2,0.9,6.1,0x477841,0,'leaf');
+      d.box(x,h+0.36,z,1.8,0.72,5.6,0x2b4d30,0,'box');
     }
   }
 }
