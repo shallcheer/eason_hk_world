@@ -503,10 +503,13 @@ export function buildVictoriaHarbourPanorama(
     hc.rotation.y = 0.56;
     group.add(hc);
 
-    // Cruise terminal finger pier jutting southwest into Victoria Harbour
-    const term = new THREE.Mesh(new THREE.BoxGeometry(38, 16, 235), whiteArchMat);
-    term.position.set(0, 8, 95);
+    // Cruise terminal finger pier jutting southwest into Victoria Harbour (with warm illuminated terminal windows!)
+    const term = new THREE.Mesh(new THREE.BoxGeometry(38, 15, 235), klnWarmTowerMat);
+    term.position.set(0, 7.5, 95);
     hc.add(term);
+    const termRoof = new THREE.Mesh(new THREE.BoxGeometry(39.5, 1.8, 236), whiteArchMat);
+    termRoof.position.set(0, 15.6, 95);
+    hc.add(termRoof);
 
     // Harbour City Gateway glass slabs behind the terminal
     for (let k = 0; k < 3; k++) {

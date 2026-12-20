@@ -421,11 +421,23 @@ export const HongKongCanvas: React.FC = () => {
       water.uniforms.uSkyHorizon.value.lerp(atmo.skyHorizon, lerpRate);
       water.uniforms.uSunDir.value.lerp(sunDirVec, lerpRate).normalize();
       water.uniforms.uSunColor.value.lerp(atmo.sunColor, lerpRate);
+      water.uniforms.uSunStrength.value = THREE.MathUtils.lerp(
+        water.uniforms.uSunStrength.value,
+        targetSunStrength,
+        lerpRate
+      );
       water.uniforms.uNeonStrength.value = THREE.MathUtils.lerp(
         water.uniforms.uNeonStrength.value,
         atmo.neonStrength,
         lerpRate
       );
+      water.uniforms.uRainStrength.value = THREE.MathUtils.lerp(
+        water.uniforms.uRainStrength.value,
+        st.weather === 'storm' ? 1.0 : st.weather === 'rain' ? 0.65 : 0.0,
+        lerpRate
+      );
+      water.uniforms.uFogColor.value.copy(fog.color);
+      water.uniforms.uFogDensity.value = fog.density;
 
       for (const m of world.neonMaterials) {
         m.emissiveIntensity = THREE.MathUtils.lerp(

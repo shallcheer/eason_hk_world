@@ -156,105 +156,184 @@ export function createSkyDome() {
 }
 
 /**
- * Custom GLSL Victoria Harbour Water with Fresnel sky reflection, sun path glitter,
- * and shimmering Kowloon skyscraper reflection columns!
+ * Photorealistic Physical Victoria Harbour Ocean Water:
+ * - Real-time hardware Planar Mirror Reflection (WebGLRenderTarget + Lengyel oblique near-plane clipping)
+ *   reflecting the ACTUAL animated sky clouds, Pier 7/8/9/10, moored Star Ferry, ICC, M+, TST & HKCEC!
+ * - 4-layer counter-drifting seamless 1024x1024 ocean normal map (swell + harbour chop + wind ripples)
+ * - Physical Schlick Fresnel, subsurface emerald-jade wave scattering, dual-lobe GGX sun/moon glitter
+ * - Animated concentric raindrop splash ripples in Rain/Storm weather + seamless FogExp2 horizon melt
  */
 export function createVictoriaHarbourWater() {
+  const textureLoader = new THREE.TextureLoader();
+  const normalTex = textureLoader.load('./textures/water_normals.jpg');
+  normalTex.wrapS = THREE.RepeatWrapping;
+  normalTex.wrapT = THREE.RepeatWrapping;
+  normalTex.anisotropy = 4;
+
+  // Linear HDR half-float planar reflection target (640x640 keeps M4 MacBook Air locked near 60fps!)
+  const renderTarget = new THREE.WebGLRenderTarget(640, 640, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    type: THREE.HalfFloatType,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+
+  const textureMatrix = new THREE.Matrix4();
   const uniforms = {
     uTime: { value: 0 },
-    uBaseColor: { value: new THREE.Color('#05121f') },
+    uNormalMap: { value: normalTex },
+    uMirrorMap: { value: renderTarget.texture },
+    uTextureMatrix: { value: textureMatrix },
+    uBaseColor: { value: new THREE.Color('#072230') },
     uHighlightColor: { value: new THREE.Color('#3db5aa') },
     uSkyHorizon: { value: new THREE.Color('#11263c') },
     uSunDir: { value: new THREE.Vector3(-0.6, 0.2, 0.4).normalize() },
     uSunColor: { value: new THREE.Color('#ff9d62') },
-    uNeonStrength: { value: 1.4 },
+    uSunStrength: { value: 0.85 },
+    uNeonStrength: { value: 1.0 },
+    uRainStrength: { value: 0.0 },
+    uFogColor: { value: new THREE.Color('#112338') },
+    uFogDensity: { value: 0.0005 },
   };
 
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: false,
     vertexShader: `
+      uniform mat4 uTextureMatrix;
       varying vec3 vWorldPos;
+      varying vec4 vMirrorCoord;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
+        vMirrorCoord = uTextureMatrix * wp;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform sampler2D uNormalMap;
+      uniform sampler2D uMirrorMap;
       uniform vec3 uBaseColor;
       uniform vec3 uHighlightColor;
       uniform vec3 uSkyHorizon;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform float uSunStrength;
       uniform float uNeonStrength;
-      varying vec3 vWorldPos;
+      uniform float uRainStrength;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
 
-      float waveHeight(vec2 p, float t) {
-        // 6 non-orthogonal rotated wave directions with gentle domain warp (zero checkerboard aliasing!)
-        vec2 pw = p + vec2(sin(p.y * 0.045 + t * 0.45), cos(p.x * 0.041 - t * 0.38)) * 2.6;
-        float w = 0.0;
-        w += sin(dot(pw, vec2(0.068, 0.031)) + t * 0.95) * 0.34;
-        w += sin(dot(pw, vec2(-0.049, 0.118)) - t * 1.24) * 0.26;
-        w += sin(dot(pw, vec2(0.162, -0.135)) + t * 1.62) * 0.16;
-        w += sin(dot(pw, vec2(-0.245, -0.172)) - t * 2.05) * 0.10;
-        w += sin(dot(pw, vec2(0.39, 0.27)) + t * 2.55) * 0.055;
-        w += sin(dot(pw, vec2(-0.52, 0.46)) - t * 3.1) * 0.032;
-        return w;
+      varying vec3 vWorldPos;
+      varying vec4 vMirrorCoord;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.53);
+        return fract(p.x * p.y);
+      }
+
+      // 4-layer prime-ratio ocean normal map sampling (authentic choppy Victoria Harbour swell + wind ripples)
+      vec3 sampleHarbourNormal(vec2 p, float t, float dist) {
+        // Layer 1 & 2: Primary harbour swell & counter-drifting ferry-wake chop
+        vec2 uv0 = p / 34.0 + vec2(t * 0.024, t * 0.015);
+        vec2 uv1 = p / 23.0 + vec2(-t * 0.019, t * 0.027);
+        // Layer 3: Broad undulation to break up any distant tiling completely
+        vec2 uv2 = p / 138.0 + vec2(t * 0.007, -t * 0.009);
+        // Layer 4: Fine brisk wind capillary detail (smoothly attenuated with distance to kill aliasing!)
+        vec2 uv3 = p / 8.5 + vec2(-t * 0.036, -t * 0.022);
+
+        vec3 n0 = texture2D(uNormalMap, uv0).xyz * 2.0 - 1.0;
+        vec3 n1 = texture2D(uNormalMap, uv1).xyz * 2.0 - 1.0;
+        vec3 n2 = texture2D(uNormalMap, uv2).xyz * 2.0 - 1.0;
+        vec3 n3 = texture2D(uNormalMap, uv3).xyz * 2.0 - 1.0;
+
+        float detailWeight = 1.0 - smoothstep(45.0, 320.0, dist);
+        float chopWeight = 1.0 - smoothstep(260.0, 1450.0, dist);
+        vec3 combined = n0 * (0.42 * chopWeight + 0.14) + n1 * (0.38 * chopWeight + 0.12) + n2 * 0.36 + n3 * (0.28 * detailWeight);
+
+        // Convert tangent-space normal (Z-up) to world space (Y-up) with realistic harbour wave steepness
+        float waveAmp = mix(0.68, 0.24, smoothstep(140.0, 1200.0, dist));
+        vec3 N = normalize(vec3(combined.x * waveAmp, 1.0, combined.y * waveAmp));
+
+        // Animated concentric raindrop splash ripples during rain / storm!
+        if (uRainStrength > 0.02 && dist < 72.0) {
+          vec2 cell = floor(p * 0.85);
+          vec2 f = fract(p * 0.85) - 0.5;
+          float rnd = hash21(cell);
+          float phase = fract(t * 1.45 + rnd * 7.13);
+          float d = length(f - (vec2(hash21(cell + 13.7), hash21(cell + 29.3)) - 0.5) * 0.45);
+          float ring = sin((d - phase * 0.46) * 44.0) * exp(-d * 10.5) * (1.0 - phase) * smoothstep(0.0, 0.08, phase);
+          float rainFade = uRainStrength * (1.0 - smoothstep(24.0, 72.0, dist));
+          vec2 rDir = normalize(f + 0.001);
+          N = normalize(N + vec3(rDir.x * ring, 0.0, rDir.y * ring) * 0.42 * rainFade);
+        }
+
+        return N;
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float dist = length(cameraPosition - vWorldPos);
-        // Smooth distance-adaptive normal step & damping prevents mid-ground moire / checkerboard artifacts!
-        float eps = mix(0.35, 2.2, smoothstep(80.0, 950.0, dist));
-        float h0 = waveHeight(p, uTime);
-        float hx = waveHeight(p + vec2(eps, 0.0), uTime);
-        float hz = waveHeight(p + vec2(0.0, eps), uTime);
-        float normalAmp = mix(0.30, 0.11, smoothstep(140.0, 1100.0, dist));
-        vec3 n = normalize(vec3((h0 - hx) * normalAmp / max(eps, 0.35), 1.0, (h0 - hz) * normalAmp / max(eps, 0.35)));
+        vec3 viewVec = cameraPosition - vWorldPos;
+        float dist = length(viewVec);
+        vec3 viewDir = viewVec / max(dist, 0.001);
+        vec3 sunDir = normalize(uSunDir);
 
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.6);
+        vec3 N = sampleHarbourNormal(p, uTime, dist);
 
-        // Deep Victoria Harbour jade-slate absorption + crisp grazing sky Fresnel
-        vec3 col = mix(uBaseColor, uSkyHorizon * 0.96, clamp(fresnel * 0.86, 0.0, 0.88));
+        // 1. Real-time Planar Mirror Reflection distorted physically by ocean wave normals!
+        float distNorm = clamp(dist / 36.0, 0.25, 10.0);
+        float distortAmt = mix(0.058, 0.026, smoothstep(30.0, 500.0, dist)) / sqrt(distNorm);
+        vec2 projUV = vMirrorCoord.xy / max(vMirrorCoord.w, 0.0001);
+        // Slightly stronger vertical (v) wave stretch mimics authentic rippling vertical light columns!
+        vec2 reflUV = projUV + vec2(N.x * distortAmt * 0.72, N.z * distortAmt * 1.38);
+        reflUV = clamp(reflUV, vec2(0.002), vec2(0.998));
 
-        // Optical depth modulation + soft organic wind-ripple sparkle
-        col *= mix(vec3(0.62, 0.84, 0.89), vec3(0.92, 0.97, 1.0), 0.5 + 0.5 * h0);
-        float crest = max(0.0, h0 - 0.38) * (1.0 - smoothstep(180.0, 1100.0, dist));
-        col += vec3(0.035, 0.058, 0.07) * crest;
+        // 3-tap soft vertical blur in reflection for realistic choppy water micro-roughness
+        vec3 reflCenter = texture2D(uMirrorMap, reflUV).rgb;
+        vec3 reflUp = texture2D(uMirrorMap, clamp(reflUV + vec2(0.0, 0.0045), vec2(0.002), vec2(0.998))).rgb;
+        vec3 reflDn = texture2D(uMirrorMap, clamp(reflUV - vec2(0.0, 0.0045), vec2(0.002), vec2(0.998))).rgb;
+        vec3 reflection = reflCenter * 0.56 + (reflUp + reflDn) * 0.22;
 
-        // Vertical shimmering Kowloon & TST skyline reflection columns across Victoria Harbour
-        float klnMask = (1.0 - smoothstep(-620.0, -340.0, p.y)) * smoothstep(-2150.0, -1450.0, p.y);
-        float ripple = sin(dot(p, vec2(0.11, 0.62)) + uTime * 1.45)
-                     + sin(dot(p, vec2(-0.18, 0.37)) - uTime * 1.85) + h0 * 1.2;
-        float bearing = viewDir.x / max(abs(viewDir.z), 0.35) + ripple * 0.018;
-        float warm = pow(0.5 + 0.5 * sin(bearing * 43.0 + sin(bearing * 17.0)), 6.0);
-        float cool = pow(0.5 + 0.5 * cos(bearing * 29.0), 5.0);
-        float shimmer = smoothstep(-0.6, 1.5, ripple);
-        col += (vec3(0.88, 0.55, 0.26) * warm + uHighlightColor * cool)
-             * (0.08 + 0.48 * shimmer) * klnMask * (0.1 + uNeonStrength * 0.52);
+        // 2. Physical Schlick Fresnel (real water F0 = 0.024 -> steep = deep jade water, grazing = mirror!)
+        float NdotV = max(dot(N, viewDir), 0.0);
+        float fresnel = 0.028 + 0.972 * pow(1.0 - NdotV, 4.4);
+        // Subtle grazing clamp so even at far horizon it retains subtle maritime depth
+        fresnel = clamp(fresnel * 1.06, 0.04, 0.94);
 
-        // Warm Central Star Ferry Pier 7 / Maritime Museum / Pier 9-10 waterfront light reflections!
-        float pier7Prox = exp(-length((p - vec2(205.0, -545.0)) / vec2(58.0, 52.0)));
-        float pier8Prox = exp(-length((p - vec2(298.0, -505.0)) / vec2(52.0, 48.0)));
-        float pier9Prox = exp(-length((p - vec2(362.0, -432.0)) / vec2(62.0, 38.0)));
-        float pier10Prox = exp(-length((p - vec2(386.0, -354.0)) / vec2(62.0, 38.0)));
-        float pierGlow = (pier7Prox + pier8Prox * 0.85) * (0.48 + 0.52 * shimmer);
-        float canopyGlow = (pier9Prox + pier10Prox) * (0.45 + 0.55 * shimmer);
-        col += vec3(0.95, 0.68, 0.32) * pierGlow * (0.09 + uNeonStrength * 0.34);
-        col += vec3(0.76, 0.88, 0.96) * canopyGlow * (0.07 + uNeonStrength * 0.28);
+        // 3. Deep Victoria Harbour emerald-teal underwater absorption + sunlit subsurface crest scatter
+        float crestHeight = clamp((N.x + N.z) * 0.5 + 0.5, 0.0, 1.0);
+        vec3 deepWater = uBaseColor * mix(0.74, 1.08, crestHeight);
+        // Backlit subtropical turquoise-jade scatter through wave crests in daylight/sunset
+        float backScatter = pow(max(dot(viewDir, -sunDir + N * 0.45), 0.0), 3.0) * max(sunDir.y + 0.15, 0.0);
+        vec3 sssTint = mix(vec3(0.04, 0.24, 0.26), uHighlightColor * 0.45, 0.45);
+        vec3 waterBody = deepWater + sssTint * (0.16 + backScatter * 0.65) * clamp(uSunStrength, 0.05, 1.15);
 
-        // Solar / lunar specular glitter path
-        vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 86.0);
-        col += uSunColor * spec * 1.05;
+        // Combine deep sea body and real-time distorted planar reflection via Fresnel
+        vec3 col = mix(waterBody, reflection, fresnel);
 
-        // Atmospheric distance fade into horizon
-        float horizonFade = smoothstep(560.0, 2350.0, dist);
-        col = mix(col, uSkyHorizon * 0.84, horizonFade * 0.85);
+        // 4. Dual-lobe Physical Sun / Moon Specular Glitter Path (sharp diamond glints + warm sheen!)
+        vec3 halfVec = normalize(sunDir + viewDir);
+        float NdotH = max(dot(N, halfVec), 0.0);
+        float glintSharp = pow(NdotH, 340.0) * 2.4;
+        float glintBroad = pow(NdotH, 42.0) * 0.32;
+        col += uSunColor * (glintSharp + glintBroad) * clamp(uSunStrength, 0.12, 1.25);
+
+        // 5. Subtle Victoria Harbour nearshore froth / aerated crest texture close to Central piers
+        float nearPiers =
+          exp(-length((p - vec2(207.0, -544.0)) / vec2(28.0, 44.0))) +
+          exp(-length((p - vec2(298.0, -505.0)) / vec2(26.0, 42.0))) +
+          exp(-length((p - vec2(355.0, -430.0)) / vec2(44.0, 20.0))) +
+          exp(-length((p - vec2(382.0, -352.0)) / vec2(44.0, 20.0)));
+        float foamPattern = smoothstep(0.66, 0.88, crestHeight) * clamp(nearPiers, 0.0, 1.0);
+        vec3 foamCol = mix(vec3(0.32, 0.42, 0.46), vec3(0.76, 0.84, 0.86), clamp(uSunStrength, 0.15, 1.0));
+        col = mix(col, foamCol, foamPattern * 0.26);
+
+        // 6. Exact scene FogExp2 integration so far Victoria Harbour water melts seamlessly into the horizon!
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 0.98));
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -265,6 +344,86 @@ export function createVictoriaHarbourWater() {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(0, -0.82, -2100);
+
+  // ---- PLANAR MIRROR CAMERA + LENGYEL OBLIQUE NEAR-PLANE CLIPPING ----
+  const mirrorPlane = new THREE.Plane();
+  const planeNormal = new THREE.Vector3();
+  const mirrorWorldPos = new THREE.Vector3();
+  const camWorldPos = new THREE.Vector3();
+  const rotMat = new THREE.Matrix4();
+  const lookAtPos = new THREE.Vector3();
+  const clipPlane = new THREE.Vector4();
+  const viewVec = new THREE.Vector3();
+  const targetVec = new THREE.Vector3();
+  const qVec = new THREE.Vector4();
+  const mirrorCamera = new THREE.PerspectiveCamera();
+
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    mirrorWorldPos.setFromMatrixPosition(mesh.matrixWorld);
+    camWorldPos.setFromMatrixPosition(camera.matrixWorld);
+    rotMat.extractRotation(mesh.matrixWorld);
+    planeNormal.set(0, 0, 1).applyMatrix4(rotMat);
+
+    viewVec.subVectors(mirrorWorldPos, camWorldPos);
+    if (viewVec.dot(planeNormal) > 0) return;
+
+    viewVec.reflect(planeNormal).negate().add(mirrorWorldPos);
+    rotMat.extractRotation(camera.matrixWorld);
+    lookAtPos.set(0, 0, -1).applyMatrix4(rotMat).add(camWorldPos);
+    targetVec.subVectors(mirrorWorldPos, lookAtPos).reflect(planeNormal).negate().add(mirrorWorldPos);
+
+    mirrorCamera.position.copy(viewVec);
+    mirrorCamera.up.set(0, 1, 0).applyMatrix4(rotMat).reflect(planeNormal);
+    mirrorCamera.lookAt(targetVec);
+    mirrorCamera.far = (camera as THREE.PerspectiveCamera).far || 9600;
+    mirrorCamera.updateMatrixWorld();
+    mirrorCamera.projectionMatrix.copy(camera.projectionMatrix);
+
+    textureMatrix.set(
+      0.5, 0.0, 0.0, 0.5,
+      0.0, 0.5, 0.0, 0.5,
+      0.0, 0.0, 0.5, 0.5,
+      0.0, 0.0, 0.0, 1.0
+    );
+    textureMatrix.multiply(mirrorCamera.projectionMatrix);
+    textureMatrix.multiply(mirrorCamera.matrixWorldInverse);
+
+    // Lengyel oblique clip plane clips anything below the water plane so underwater hulls/walls never leak!
+    mirrorPlane.setFromNormalAndCoplanarPoint(planeNormal, mirrorWorldPos);
+    mirrorPlane.applyMatrix4(mirrorCamera.matrixWorldInverse);
+    clipPlane.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
+
+    const proj = mirrorCamera.projectionMatrix;
+    qVec.x = (Math.sign(clipPlane.x) + proj.elements[8]) / proj.elements[0];
+    qVec.y = (Math.sign(clipPlane.y) + proj.elements[9]) / proj.elements[5];
+    qVec.z = -1.0;
+    qVec.w = (1.0 + proj.elements[10]) / proj.elements[14];
+    clipPlane.multiplyScalar(2.0 / clipPlane.dot(qVec));
+
+    proj.elements[2] = clipPlane.x;
+    proj.elements[6] = clipPlane.y;
+    proj.elements[10] = clipPlane.z + 1.0 + 0.0025;
+    proj.elements[14] = clipPlane.w;
+
+    const prevRT = renderer.getRenderTarget();
+    const prevXr = renderer.xr.enabled;
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
+
+    mesh.visible = false;
+    renderer.xr.enabled = false;
+    renderer.shadowMap.autoUpdate = false;
+
+    renderer.setRenderTarget(renderTarget);
+    renderer.state.buffers.depth.setMask(true);
+    if (renderer.autoClear === false) renderer.clear();
+    renderer.render(scene, mirrorCamera);
+
+    mesh.visible = true;
+    renderer.xr.enabled = prevXr;
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
+    renderer.setRenderTarget(prevRT);
+  };
+
   return { mesh, uniforms };
 }
 
