@@ -47,6 +47,7 @@ export interface DynamicAtmosphere {
   roadRoughness: number;
   roadMetalness: number;
   rainOpacity: number;
+  cloudCoverage: number;
   isNight: boolean;
 }
 
@@ -264,92 +265,92 @@ function makeKeyframes(solar: HKSolarTimes): SkyKeyframe[] {
     // Late Morning / Midday
     {
       t: sr + 2.8,
-      skyTop: new THREE.Color('#225c99'),
-      skyHorizon: new THREE.Color('#9ec4de'),
-      skyBottom: new THREE.Color('#4c6b82'),
-      fog: new THREE.Color('#89adc4'),
-      sun: new THREE.Color('#fff1d9'),
-      sunInt: 2.15,
-      hemiSky: new THREE.Color('#a8d0f0'),
-      hemiGround: new THREE.Color('#3c4147'),
-      hemiInt: 1.12,
-      waterBase: new THREE.Color('#144763'),
-      waterHi: new THREE.Color('#b8e2f5'),
-      neon: 0.14,
-      windows: 0.1,
-      fogDensity: 0.00088,
+      skyTop: new THREE.Color('#1958a6'),
+      skyHorizon: new THREE.Color('#b6daf2'),
+      skyBottom: new THREE.Color('#5a7e99'),
+      fog: new THREE.Color('#aacde4'),
+      sun: new THREE.Color('#fff5e4'),
+      sunInt: 2.2,
+      hemiSky: new THREE.Color('#b4daf7'),
+      hemiGround: new THREE.Color('#42484f'),
+      hemiInt: 1.16,
+      waterBase: new THREE.Color('#12496b'),
+      waterHi: new THREE.Color('#c2e8fa'),
+      neon: 0.12,
+      windows: 0.08,
+      fogDensity: 0.00056,
     },
-    // Warm Afternoon (15:00)
+    // Luminous Crisp Hong Kong Afternoon (15:00-15:45 — vivid harbour azure + gentle coastal warmth!)
     {
-      t: Math.max(sr + 4.5, ss - 2.4),
-      skyTop: new THREE.Color('#235385'),
-      skyHorizon: new THREE.Color('#d9b898'),
-      skyBottom: new THREE.Color('#485866'),
-      fog: new THREE.Color('#8ea0ad'),
-      sun: new THREE.Color('#ffe0ad'),
-      sunInt: 2.05,
-      hemiSky: new THREE.Color('#9ec2de'),
-      hemiGround: new THREE.Color('#3d3834'),
-      hemiInt: 1.05,
-      waterBase: new THREE.Color('#124059'),
-      waterHi: new THREE.Color('#f0cfa1'),
-      neon: 0.25,
-      windows: 0.22,
-      fogDensity: 0.00095,
+      t: Math.max(sr + 4.5, ss - 1.9),
+      skyTop: new THREE.Color('#1e5fa8'),
+      skyHorizon: new THREE.Color('#c7dfee'),
+      skyBottom: new THREE.Color('#557082'),
+      fog: new THREE.Color('#b5cee0'),
+      sun: new THREE.Color('#ffebca'),
+      sunInt: 2.15,
+      hemiSky: new THREE.Color('#add2ed'),
+      hemiGround: new THREE.Color('#44403c'),
+      hemiInt: 1.12,
+      waterBase: new THREE.Color('#114768'),
+      waterHi: new THREE.Color('#f5dfb8'),
+      neon: 0.2,
+      windows: 0.16,
+      fogDensity: 0.0006,
     },
     // Golden-Violet Hong Kong Sunset (real today's HK sunset!)
     {
       t: ss,
-      skyTop: new THREE.Color('#1d193d'),
-      skyHorizon: new THREE.Color('#eb7d59'),
-      skyBottom: new THREE.Color('#2b1a2d'),
-      fog: new THREE.Color('#472e45'),
-      sun: new THREE.Color('#ff8954'),
-      sunInt: 1.62,
-      hemiSky: new THREE.Color('#8c6282'),
-      hemiGround: new THREE.Color('#291c22'),
-      hemiInt: 0.88,
-      waterBase: new THREE.Color('#181d33'),
-      waterHi: new THREE.Color('#f79b6a'),
+      skyTop: new THREE.Color('#1b224a'),
+      skyHorizon: new THREE.Color('#f08a60'),
+      skyBottom: new THREE.Color('#302034'),
+      fog: new THREE.Color('#9c6361'),
+      sun: new THREE.Color('#ff8e57'),
+      sunInt: 1.65,
+      hemiSky: new THREE.Color('#9c6f8c'),
+      hemiGround: new THREE.Color('#2c2026'),
+      hemiInt: 0.92,
+      waterBase: new THREE.Color('#16213a'),
+      waterHi: new THREE.Color('#faa270'),
       neon: 1.05,
-      windows: 0.92,
-      fogDensity: 0.00118,
+      windows: 0.9,
+      fogDensity: 0.00074,
     },
     // Blue Hour / Early Neon Dusk (ss + 0.75h)
     {
       t: Math.min(22.5, ss + 0.85),
-      skyTop: new THREE.Color('#091326'),
-      skyHorizon: new THREE.Color('#263d5c'),
+      skyTop: new THREE.Color('#091429'),
+      skyHorizon: new THREE.Color('#284468'),
       skyBottom: new THREE.Color('#0d1624'),
-      fog: new THREE.Color('#132236'),
+      fog: new THREE.Color('#1f3552'),
       sun: new THREE.Color('#7ca3d4'),
       sunInt: 0.58,
-      hemiSky: new THREE.Color('#2a486e'),
-      hemiGround: new THREE.Color('#171820'),
-      hemiInt: 0.78,
+      hemiSky: new THREE.Color('#2e4d75'),
+      hemiGround: new THREE.Color('#171921'),
+      hemiInt: 0.8,
       waterBase: new THREE.Color('#071828'),
       waterHi: new THREE.Color('#46b5b0'),
       neon: 1.48,
       windows: 1.25,
-      fogDensity: 0.00125,
+      fogDensity: 0.00084,
     },
     // Neon Night (20:30+)
     {
       t: 21.5,
-      skyTop: new THREE.Color('#040914'),
-      skyHorizon: new THREE.Color('#11263c'),
+      skyTop: new THREE.Color('#030813'),
+      skyHorizon: new THREE.Color('#132942'),
       skyBottom: new THREE.Color('#07101c'),
-      fog: new THREE.Color('#0c1b2c'),
-      sun: new THREE.Color('#6a95c4'),
+      fog: new THREE.Color('#112338'),
+      sun: new THREE.Color('#749fd0'),
       sunInt: 0.44,
-      hemiSky: new THREE.Color('#1b3b5c'),
-      hemiGround: new THREE.Color('#141418'),
-      hemiInt: 0.74,
+      hemiSky: new THREE.Color('#1e4063'),
+      hemiGround: new THREE.Color('#15161c'),
+      hemiInt: 0.76,
       waterBase: new THREE.Color('#05121f'),
       waterHi: new THREE.Color('#3db5aa'),
       neon: 1.62,
       windows: 1.32,
-      fogDensity: 0.00135,
+      fogDensity: 0.00088,
     },
     // Wrap back to Midnight (24:00)
     {
@@ -429,17 +430,17 @@ export function computeAtmosphereState(
     sunColor.lerp(new THREE.Color('#ffbe73'), 0.25);
     fogDensity *= 0.68;
   } else if (season === 'winter') {
-    // 十二月冷冬: crisp indigo-sapphire cool clarity
-    skyTop.lerp(new THREE.Color('#0b1f42'), 0.22);
-    fogColor.lerp(new THREE.Color('#182a45'), 0.2);
-    hemiSky.lerp(new THREE.Color('#6f96cc'), 0.16);
-    fogDensity *= 0.82;
+    // 十二月冷冬: crisp clear sapphire blue sky (without darkening daytime fog!)
+    skyTop.lerp(new THREE.Color('#123a78'), 0.14);
+    hemiSky.lerp(new THREE.Color('#8ab3e0'), 0.12);
+    fogDensity *= 0.84;
   }
 
   // Weather modifiers
   let roadRoughness = season === 'spring' ? 0.34 : 0.46;
   let roadMetalness = season === 'spring' ? 0.3 : 0.22;
   let rainOpacity = 0;
+  let cloudCoverage = season === 'spring' ? 0.56 : season === 'summer' ? 0.42 : 0.36;
 
   if (weather === 'overcast') {
     skyTop.lerp(skyHorizon,.65);
@@ -447,17 +448,20 @@ export function computeAtmosphereState(
     hemiSky.lerp(skyHorizon,.37);
     sunIntensity *= .18;
     fogDensity *= 1.24;
+    cloudCoverage = 0.86;
   } else if (weather === 'damp') {
     skyTop.lerp(skyHorizon,.27);
     sunIntensity *= .82;
     roadRoughness = .15;
     roadMetalness = .38;
     fogDensity *= 1.12;
+    cloudCoverage = 0.58;
   } else if (weather === 'mist') {
     fogDensity *= 2.05;
     sunIntensity *= 0.72;
     roadRoughness = 0.26;
     roadMetalness = 0.36;
+    cloudCoverage = 0.72;
   } else if (weather === 'rain') {
     fogDensity *= 1.55;
     sunIntensity *= 0.62;
@@ -465,6 +469,7 @@ export function computeAtmosphereState(
     roadRoughness = 0.08;
     roadMetalness = 0.62;
     rainOpacity = 0.44;
+    cloudCoverage = 0.84;
   } else if (weather === 'storm') {
     fogDensity *= 2.15;
     sunIntensity *= 0.45;
@@ -474,6 +479,7 @@ export function computeAtmosphereState(
     roadRoughness = 0.04;
     roadMetalness = 0.76;
     rainOpacity = 0.76;
+    cloudCoverage = 0.94;
   }
 
   const { pos: sunPosition, elevationDeg: sunElevationDeg } = computeSunVector(h, season, solar);
@@ -499,6 +505,7 @@ export function computeAtmosphereState(
     roadRoughness,
     roadMetalness,
     rainOpacity,
+    cloudCoverage,
     isNight,
   };
 }

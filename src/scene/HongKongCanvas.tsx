@@ -57,7 +57,7 @@ export const HongKongCanvas: React.FC = () => {
     const fog = new THREE.FogExp2('#0c1b2c', 0.00085);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(48, initW / initH, 0.12, 4800);
+    const camera = new THREE.PerspectiveCamera(48, initW / initH, 0.12, 9600);
 
     // 3. Post-processing Cinema Bloom
     const composer = new EffectComposer(renderer);
@@ -364,25 +364,38 @@ export const HongKongCanvas: React.FC = () => {
 
       sunDirVec.set(...atmo.sunPosition).normalize();
 
+      sky.uniforms.uTime.value = elapsed;
       sky.uniforms.uTopColor.value.lerp(atmo.skyTop, lerpRate);
       sky.uniforms.uHorizonColor.value.lerp(atmo.skyHorizon, lerpRate);
       sky.uniforms.uBottomColor.value.lerp(atmo.skyBottom, lerpRate);
       sky.uniforms.uSunDir.value.lerp(sunDirVec, lerpRate).normalize();
       sky.uniforms.uSunColor.value.lerp(atmo.sunColor, lerpRate);
+      sky.uniforms.uCloudCoverage.value = THREE.MathUtils.lerp(
+        sky.uniforms.uCloudCoverage.value,
+        atmo.cloudCoverage,
+        lerpRate
+      );
+      const targetNight = atmo.isNight ? 1.0 : THREE.MathUtils.clamp((-atmo.sunElevationDeg + 3) / 12, 0, 1);
+      sky.uniforms.uNightFactor.value = THREE.MathUtils.lerp(
+        sky.uniforms.uNightFactor.value,
+        targetNight,
+        lerpRate
+      );
       const targetSunStrength =
         st.weather === 'overcast'
-          ? 0.04
+          ? 0.06
           : atmo.sunElevationDeg > -6
-            ? Math.min(1.2, (atmo.sunElevationDeg + 8) / 18)
-            : 0.15;
+            ? Math.min(1.25, (atmo.sunElevationDeg + 8) / 18)
+            : 0.14;
       sky.uniforms.uSunStrength.value = THREE.MathUtils.lerp(
         sky.uniforms.uSunStrength.value,
         targetSunStrength,
         lerpRate
       );
+      sky.mesh.position.set(camera.position.x, 0, camera.position.z);
 
       fog.color.lerp(atmo.fogColor, lerpRate);
-      fog.density = THREE.MathUtils.lerp(fog.density, atmo.fogDensity * 0.58, lerpRate);
+      fog.density = THREE.MathUtils.lerp(fog.density, atmo.fogDensity * 0.62, lerpRate);
 
       sunLight.color.lerp(atmo.sunColor, lerpRate);
       sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, atmo.sunIntensity, lerpRate);

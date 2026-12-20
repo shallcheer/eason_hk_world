@@ -1,7 +1,7 @@
 import { ground, hillMesh, drape } from './grade';
 import { Details, Shopfronts, bankTower, hsbc, garden, walkway, streetEdges, hillside } from './architecture';
 import { buildCentralHarbourfront } from './harbourfront';
-import { northProfile, southProfile } from '../data/centralHeights';
+import { buildVictoriaHarbourPanorama } from './victoriaPanorama';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -21,7 +21,7 @@ import {
   CENTRAL_TRAMS,
   Pt2,
 } from '../data/realCentralGIS';
-import { HK_ISLAND_BUILDINGS, KOWLOON_BUILDINGS } from '../data/hkRealCityData';
+import { HK_ISLAND_BUILDINGS } from '../data/hkRealCityData';
 import { SeasonType } from './hkAstronomy';
 import { LocalizedText } from '../i18n/translations';
 
@@ -604,7 +604,6 @@ export function buildCentralWorld(): CentralWorldHandles {
   const foliageMaterials: THREE.MeshStandardMaterial[] = [];
   const lampLights: THREE.PointLight[] = [];
   const details = new Details(root,neonMaterials);
-  const beacons: THREE.Mesh[] = [];
   let wheelRotor: THREE.Group | null = null;
 
   // ========================
@@ -903,13 +902,20 @@ export function buildCentralWorld(): CentralWorldHandles {
   }
 
   // Photorealistic Hong Kong Architectural Facade Materials (with real matched window Emissive Maps!)
-  // Only outside the walking bounds. Same 0.003-degree datum offset as Kowloon.
-  for(const [x,north,w,h,d] of HK_ISLAND_BUILDINGS){
-    const z=north-332, a=w/2, b=d/2;
-    if(x+a>=-465 && x-a<=450 && z-b<=460)continue;
-    const ring: Pt2[]=[[x-a,z-b],[x+a,z-b],[x+a,z+b],[x-a,z+b]];
-    const prism=buildPolygonPrismGeometry(ring,-4,ground(x,z)+h,22,25,true);
-    if(prism)styleBuckets[h>145?'glass_tower':'lowrise'].push(prism);
+  // Only outside the walking bounds, excluding sculpted East/West hero landmarks in victoriaPanorama.ts.
+  const outerHeroExclusions: [number, number, number][] = [
+    [-464, -278, 52],   // The Center
+    [-762, -612, 75],   // Shun Tak Centre
+    [1504, 245, 65],    // Central Plaza
+    [1288, 835, 50],    // Hopewell Centre
+  ];
+  for (const [x, north, w, h, d] of HK_ISLAND_BUILDINGS) {
+    const z = north - 332, a = w / 2, b = d / 2;
+    if (x + a >= -465 && x - a <= 450 && z - b <= 460) continue;
+    if (outerHeroExclusions.some(([hx, hz, hr]) => Math.hypot(x - hx, z - hz) < hr)) continue;
+    const ring: Pt2[] = [[x - a, z - b], [x + a, z - b], [x + a, z + b], [x - a, z + b]];
+    const prism = buildPolygonPrismGeometry(ring, -4, ground(x, z) + h, 22, 25, true);
+    if (prism) styleBuckets[h > 145 ? 'glass_tower' : 'lowrise'].push(prism);
   }
   const glassTex = loadPhotoFacadeTextures('./textures/hk_glass_tower.jpg', 105);
   const heritageTex = loadPhotoFacadeTextures('./textures/hk_heritage_landmark.jpg', 112, THREE.RepeatWrapping, 0.03, 0.04);
@@ -1160,126 +1166,18 @@ export function buildCentralWorld(): CentralWorldHandles {
   }
 
   // ========================
-  // 8. CROSS-HARBOUR REAL KOWLOON PENINSULA + ICC 484M + LION ROCK + VICTORIA PEAK
+  // 8. 360° REAL HONG KONG VICTORIA HARBOUR PANORAMA
+  // (Tsim Sha Tsui Cape, West Kowloon ICC/M+/Arch, Wan Chai HKCEC/Central Plaza, Sheung Wan & Sculpted Mountains!)
   // ========================
-  const klnLand = new THREE.Mesh(
-    new THREE.BoxGeometry(4200, 14, 1850),
-    new THREE.MeshStandardMaterial({ color: 0x0b121c, roughness: 0.9 })
+  const panorama = buildVictoriaHarbourPanorama(
+    glassTex,
+    heritageTex,
+    neonMaterials,
+    windowMaterials,
+    foliageMaterials
   );
-  klnLand.position.set(200, -5.0, -2225);
-  root.add(klnLand);
+  root.add(panorama.group);
 
-  const klnPromMat = new THREE.MeshStandardMaterial({
-    color: 0xffdea6,
-    emissive: 0xffbc62,
-    emissiveIntensity: 0.9,
-  });
-  neonMaterials.push(klnPromMat);
-  const klnWaterfrontLight = new THREE.Mesh(new THREE.BoxGeometry(2800, 1.8, 4.0), klnPromMat);
-  klnWaterfrontLight.position.set(200, 2.2, -1305);
-  root.add(klnWaterfrontLight);
-
-  // Hero Cross-Harbour ICC (484m)
-  {
-    const iccX = KOWLOON_BUILDINGS[0][0];
-    const iccZ = KOWLOON_BUILDINGS[0][1] - 332;
-    const { map: iccMap, emissiveMap: iccEm } = createBuildingWindowTextures(484, 'kowloon');
-    iccMap.repeat.set(2, 5);
-    iccEm.repeat.set(2, 5);
-    const iccMat = new THREE.MeshStandardMaterial({
-      map: iccMap,
-      emissiveMap: iccEm,
-      emissive: new THREE.Color(0x9be2ff),
-      emissiveIntensity: 1.25,
-      color: 0x7da4c4,
-      roughness: 0.25,
-      metalness: 0.55,
-    });
-    windowMaterials.push(iccMat);
-
-    const iccMain = new THREE.Mesh(new THREE.BoxGeometry(78, 482, 76), iccMat);
-    iccMain.position.set(iccX, 241, iccZ);
-    root.add(iccMain);
-
-    const iccCrownMat = new THREE.MeshStandardMaterial({
-      color: 0xdff7ff,
-      emissive: 0x5be3ff,
-      emissiveIntensity: 1.8,
-    });
-    neonMaterials.push(iccCrownMat);
-    const iccCrown = new THREE.Mesh(new THREE.BoxGeometry(80, 4, 78), iccCrownMat);
-    iccCrown.position.set(iccX, 482, iccZ);
-    root.add(iccCrown);
-
-    const beaconMat = new THREE.MeshStandardMaterial({
-      color: 0xff3b5c,
-      emissive: 0xff2244,
-      emissiveIntensity: 3.0,
-    });
-    for (const bx of [-24, 24]) {
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.8, 10, 10), beaconMat);
-      beacon.position.set(iccX + bx, 485, iccZ);
-      root.add(beacon);
-      beacons.push(beacon);
-    }
-  }
-
-  // Real OpenStreetMap Kowloon Skyline + Dense TST / West Kowloon Waterfront Clusters (1 Draw Call!)
-  const { map: klnMap, emissiveMap: klnEm } = createBuildingWindowTextures(909, 'kowloon');
-  klnMap.repeat.set(1, 2);
-  klnEm.repeat.set(1, 2);
-  const klnInstMat = new THREE.MeshStandardMaterial({
-    map: klnMap,
-    emissiveMap: klnEm,
-    emissive: new THREE.Color(0xc4a47d),
-    emissiveIntensity: 1.15,
-    roughness: 0.35,
-    metalness: 0.38,
-  });
-  windowMaterials.push(klnInstMat);
-
-  const klnFiltered = KOWLOON_BUILDINGS.slice(1);
-  // Add ~96 dense waterfront & mid-tier TST / Kowloon Peninsula towers so skyline feels genuinely full & Hong Kong
-  const klnExtra: [number, number, number, number, number][] = [];
-  for (let i = 0; i < 96; i++) {
-    const t = i / 95;
-    const x = -780 + t * 2380 + Math.sin(i * 17.3) * 42;
-    const z = -1345 - (i % 6) * 95 - Math.abs(Math.cos(i * 11.7)) * 70;
-    const w = 34 + (i % 5) * 11;
-    const d = 32 + ((i * 3) % 4) * 10;
-    const clusterBoost = Math.exp(-Math.pow((x - 140) / 360, 2)) * 95 + Math.exp(-Math.pow((x - 980) / 420, 2)) * 115;
-    const h = 48 + ((i * 29) % 85) + clusterBoost;
-    klnExtra.push([x, z + 332, w, h, d]);
-  }
-  const allKln = [...klnFiltered, ...klnExtra];
-  const klnInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), klnInstMat, allKln.length);
-  const dummy = new THREE.Object3D();
-  const tintColor = new THREE.Color();
-  allKln.forEach(([x, z, w, h, d], idx) => {
-    const kx = x;
-    const kz = z - 332;
-    const kh = Math.max(26, h);
-    dummy.position.set(kx, kh / 2 - 4, kz);
-    dummy.scale.set(Math.min(90, w), kh + 8, Math.min(90, d));
-    dummy.rotation.set(0, 0.12 * Math.sin(idx), 0);
-    dummy.updateMatrix();
-    klnInst.setMatrixAt(idx, dummy.matrix);
-    tintColor.setHSL(0.56 + (idx % 6) * 0.02, 0.16, 0.58 + (idx % 4) * 0.08);
-    klnInst.setColorAt(idx, tintColor);
-  });
-  klnInst.instanceMatrix.needsUpdate = true;
-  if (klnInst.instanceColor) klnInst.instanceColor.needsUpdate = true;
-  root.add(klnInst);
-
-  // Lion Rock & Kowloon Peak (North) + Victoria Peak (South)
-  // Apparent angular skyline sampled from the Lands Department DTM.
-  for(const [z,profile] of [[-3250,northProfile],[1530,southProfile]] as const){
-    const geo=new THREE.PlaneGeometry(Math.abs(z)*3,1,profile.length-1,1);
-    const p=geo.attributes.position;
-    for(let i=0;i<p.count;i++)p.setY(i,i<profile.length?profile[i]*Math.abs(z):-15);
-    const ridge=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color:z<0?0x445e68:0x244535,side:THREE.DoubleSide}));
-    ridge.position.z=z;root.add(ridge);
-  }
   root.traverse(o=>{
     if(o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh)){
       o.receiveShadow=true;
@@ -1297,15 +1195,11 @@ export function buildCentralWorld(): CentralWorldHandles {
   const update = (dt: number, elapsed: number, neonStrength: number, season: SeasonType, hourOfDay = 17.5) => {
     streetProps.update(elapsed);
     harbourfront.update(elapsed, hourOfDay, neonStrength);
+    panorama.update(elapsed, neonStrength, season);
     // Smoothly turn the real Hong Kong Observation Wheel!
     if (wheelRotor) {
       wheelRotor.rotation.z = elapsed * 0.036;
       for(const pod of pods)pod.rotation.z=-wheelRotor.rotation.z;
-    }
-    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.8);
-    for (const b of beacons) {
-      (b.material as THREE.MeshStandardMaterial).emissiveIntensity =
-        1.2 + pulse * 2.8 * Math.max(0.4, neonStrength);
     }
     const targetLeaf = seasonLeafColors[season];
     for (const fm of foliageMaterials) {
