@@ -3,15 +3,20 @@ import { HongKongCanvas } from './scene/HongKongCanvas';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHUD } from './components/GameHUD';
 import { PocketPhone } from './components/PocketPhone';
+import { StoryVenueModal } from './components/StoryVenueModal';
+import { DirectorOverlay } from './components/DirectorOverlay';
 import { HongKongMapModal } from './components/HongKongMapModal';
 import { TransitOverlay } from './components/TransitOverlay';
 import { AlbumModal, NewJourneyModal, SaveSlotsModal, SettingsModal } from './components/Modals';
 import { useGameStore } from './store/gameStore';
+import { useDirectorStore } from './store/directorStore';
 
 export const App: React.FC = () => {
   const { screen, modal, settings } = useGameStore();
+  const { directorOpen, hideWorldHudInDirector } = useDirectorStore();
 
   const [cleanView, setCleanView] = React.useState(false);
+  const suppressHud = cleanView || (directorOpen && hideWorldHudInDirector);
   React.useEffect(() => {
     if (screen !== 'playing') {
       setCleanView(false);
@@ -73,10 +78,16 @@ export const App: React.FC = () => {
       />
 
       {/* Active Screen Layer */}
-      {screen === 'title' ? <TitleOverlay /> : !cleanView && <GameHUD />}
+      {screen === 'title' ? <TitleOverlay /> : !suppressHud && <GameHUD />}
 
-      {/* In-World Hong Kong Pocket Phone & Octopus Transit Wallet (Tasks M01-M08, N01-N07) */}
-      {screen === 'playing' && !cleanView && modal === 'none' && <PocketPhone />}
+      {/* In-World Hong Kong Pocket Phone 2.0 & Octopus Transit Wallet */}
+      {screen === 'playing' && !suppressHud && modal === 'none' && <PocketPhone />}
+
+      {/* Story Timeline & Interactive Central Venues (Tasks J01-J07) */}
+      {screen === 'playing' && <StoryVenueModal />}
+
+      {/* Cinema Director, 24fps Replay & Safe-Frame Studio (Tasks O01-O09) */}
+      {screen === 'playing' && <DirectorOverlay />}
 
       {/* Interactive Modals */}
       {modal === 'new_journey' && <NewJourneyModal />}

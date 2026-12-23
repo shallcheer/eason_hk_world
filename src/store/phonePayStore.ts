@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { hkSoundscape } from '../audio/hkSoundscape';
+import { useGameStore } from './gameStore';
+import { formatDecimalHour } from '../scene/hkAstronomy';
 
 export type DeviceEra = '1998_pager' | '2003_flip' | '2026_smartphone';
-export type PhoneAppTab = 'home' | 'chat' | 'calls' | 'octopus' | 'go' | 'album' | 'daily';
+export type PhoneAppTab = 'home' | 'chat' | 'calls' | 'octopus' | 'go' | 'album' | 'daily' | 'music' | 'settings';
 export type PaymentMedium = 'mobile_octopus' | 'physical_card' | 'single_ticket';
 
 export interface ChatMessage {
@@ -19,9 +21,11 @@ export interface StoryContact {
   id: string;
   name: string;
   role: string;
+  avatarColor: string;
   unlocked: boolean;
   voicemail: string;
-  autoReply: string;
+  quickReplies: string[];
+  contextualReply: (userText: string, hasPhoto: boolean, hasLoc: boolean) => string;
 }
 
 export interface TransitTransaction {
@@ -30,9 +34,16 @@ export interface TransitTransaction {
   time: string;
   operator: '港鐵 MTR' | '專營巴士' | '香港電車' | '天星小輪' | '山頂纜車' | '紅的士' | '八達通增值';
   detail: string;
-  amount: number; // negative = fare deduction, positive = top-up / rebate
+  amount: number;
   medium: PaymentMedium;
   balanceAfter: number;
+}
+
+export interface WalletPass {
+  id: string;
+  title: string;
+  subtitle: string;
+  detail: string;
 }
 
 export interface ActiveMtrTrip {
@@ -58,25 +69,74 @@ export interface PhoneNotification {
   time: string;
 }
 
+export interface RadioTrack {
+  id: string;
+  title: string;
+  mood: string;
+  duration: string;
+  lyricHint: string;
+  districtTag: string;
+}
+
+export const RADIO_TRACKS: RadioTrack[] = [
+  {
+    id: 'trk_01',
+    title: '維港晚風 · 35mm 膠片底噪',
+    mood: '黃昏海濱 · Lo-Fi Ambient',
+    duration: '03:42',
+    lyricHint: '「其實我每日都經過七號碼頭，只係今日先記得抬頭睇鐘樓。」',
+    districtTag: '中環海濱',
+  },
+  {
+    id: 'trk_02',
+    title: '畢打街微雨 · 叮叮鋼軌聲',
+    mood: '雨夜中環 · Jazz Piano Mood',
+    duration: '04:15',
+    lyricHint: '「十面埋伏喺街角擦肩，手機打好嘅字最後都係刪咗。」',
+    districtTag: '畢打街 × 德輔道中',
+  },
+  {
+    id: 'trk_03',
+    title: '平安夜皇后像廣場 · 暖金燈海',
+    mood: '冬日節慶 · Warm Cinema Strings',
+    duration: '03:58',
+    lyricHint: '「聖誕樹下人潮散去之後，維港對岸 ICC 仲未熄燈。」',
+    districtTag: '遮打道',
+  },
+  {
+    id: 'trk_04',
+    title: '凌晨一時半 · 舊山頂道濃霧',
+    mood: '深夜獨行 · Minimal Nocturne',
+    duration: '04:30',
+    lyricHint: '「尾班巴士走咗，行上去定截架紅的，都係同一片霧。」',
+    districtTag: '太平山道',
+  },
+];
+
 interface PhonePayState {
-  // M01-M08 Pocket Phone
   era: DeviceEra;
   phoneOpen: boolean;
   phoneLocked: boolean;
   doNotDisturb: boolean;
   activeApp: PhoneAppTab;
   activeContactId: string;
+  typingContactId: string | null;
   wallpaperPhotoId: string | null;
   favoritePhotoIds: string[];
   developedPhotoIds: string[];
   soundMuted: boolean;
-  activeCall: { contactId: string; status: 'ringing' | 'connected' | 'voicemail' | 'tunnel_dropped'; seconds: number } | null;
+  activeCall: { contactId: string; status: 'incoming' | 'ringing' | 'connected' | 'voicemail' | 'tunnel_dropped'; seconds: number } | null;
   contacts: StoryContact[];
   messages: Record<string, ChatMessage[]>;
   drafts: Record<string, string>;
   notifications: PhoneNotification[];
   agenda: DailyAgendaItem[];
   memos: string[];
+  walletPasses: WalletPass[];
+
+  // Music Player (M08)
+  musicPlaying: boolean;
+  currentTrackIndex: number;
 
   // N01-N07 Transit Wallet & Octopus Ledger
   medium: PaymentMedium;
@@ -96,6 +156,8 @@ interface PhonePayState {
   setDraft: (contactId: string, text: string) => void;
   sendChatMessage: (contactId: string, text: string, extra?: { photoDataUrl?: string; locationLabel?: string }) => void;
   startCall: (contactId: string) => void;
+  triggerIncomingCall: (contactId: string) => void;
+  simulateTunnelDrop: () => void;
   answerCall: () => void;
   hangupCall: () => void;
   playVoicemail: (contactId: string) => void;
@@ -104,9 +166,13 @@ interface PhonePayState {
   developFilmPhoto: (photoId: string) => void;
   toggleSoundMute: () => void;
   addMemo: (note: string) => void;
+  deleteMemo: (index: number) => void;
   toggleAgendaDone: (id: string) => void;
+  addPass: (pass: WalletPass) => void;
+  toggleMusicPlay: () => void;
+  stepMusicTrack: (delta: number) => void;
 
-  // Transit Pay Actions (idempotent txKey protection!)
+  // Transit Pay Actions (idempotent txKey protection)
   setMedium: (m: PaymentMedium) => void;
   topUpOctopus: (amount: number) => void;
   tapMtrGate: (station: string, isExit: boolean, destinationFare?: number) => { ok: boolean; message: string };
@@ -121,40 +187,65 @@ interface PhonePayState {
   resetMtrGateAtCustomerService: () => void;
 }
 
-const STORAGE_KEY = 'eason_hk_phone_pay_v1';
+const STORAGE_KEY = 'eason_hk_phone_pay_v2';
 
 const INITIAL_CONTACTS: StoryContact[] = [
   {
     id: 'miss_chan',
     name: '陳小姐',
     role: '郵政總局 · 舊日來信',
+    avatarColor: '#c98a5b',
     unlocked: true,
     voicemail: '「喂，我喺康樂廣場郵局門口等咗陣，如果你拎完相機仲趕得切，七點半天星七號碼頭見啦。」',
-    autoReply: '收到啦！我剛到中環海濱長廊，慢慢行過嚟唔使急。',
+    quickReplies: ['我喺畢打街行緊過嚟，五分鐘到', '剛拎咗郵局回執，你在七號碼頭邊個位？', '今晚好似落雨，喺連廊下等我'],
+    contextualReply: (txt, hasPhoto, hasLoc) => {
+      if (hasPhoto) return '影得好有感覺！對岸尖沙咀燈火都映喺水面度，我喺鐘樓下望到你嗰邊啦。';
+      if (hasLoc) return '收到定位啦！你沿住民耀街天橋過嚟最快，唔會淋濕。';
+      if (txt.includes('郵局') || txt.includes('回執')) return '太好啦你搵到張回執！七點半我會喺七號碼頭鐘樓下等一陣。';
+      if (txt.includes('雨') || txt.includes('連廊')) return '我有帶遮呀，喺天星碼頭上層連廊出口等你啦。';
+      return '收到啦！我剛到中環海濱長廊，慢慢行過嚟唔使急。';
+    },
   },
   {
     id: 'ah_ming',
     name: '阿明',
     role: '中環舊同事',
+    avatarColor: '#4f8ea8',
     unlocked: true,
     voicemail: '「收工未呀？畢打街落緊微雨，一陣去唔去蘭桂坊飲杯嘢，定係返屋企食冬至飯？」',
-    autoReply: '得閒一齊搭叮叮去銅鑼灣！如果八達通唔夠錢我幫你買張單程飛先。',
+    quickReplies: ['八達通差啲唔夠錢', '冬至要早啲返屋企食飯', '一陣搭叮叮去海濱影相'],
+    contextualReply: (txt, hasPhoto) => {
+      if (hasPhoto) return '嘩呢張構圖好正喎，35mm 味出晒嚟！';
+      if (txt.includes('八達通') || txt.includes('錢')) return '唔緊要啦，港鐵口見我幫你撳張單程飛先！';
+      if (txt.includes('冬至') || txt.includes('飯')) return '明嘅，做節緊要！記得去買埋手信先搭地鐵。';
+      return '得閒一齊搭叮叮！中環今晚微涼好啱行海濱。';
+    },
   },
   {
     id: 'uncle_chow',
     name: '老周相機行',
     role: '二手 35mm 菲林機鋪',
+    avatarColor: '#7b6b53',
     unlocked: true,
     voicemail: '「後生仔，你留嗰部 35mm 旁軸機調好測光啦，過嚟拎機順便試影一卷 500T。」',
-    autoReply: '鋪頭開到九點半，影完底片記得拎過嚟顯影！',
+    quickReplies: ['我影完菲林想送過嚟沖印', '部旁軸機仲留緊俾我？'],
+    contextualReply: (txt) => {
+      if (txt.includes('沖印') || txt.includes('菲林')) return '攞過嚟畢打街支路鋪頭啦，或者直接喺劇本點「老周相機行」暗房即時沖印！';
+      return '留緊俾你！鋪頭開到九點半，隨時過嚟試機。';
+    },
   },
   {
     id: 'hk_taxi',
     name: '中環紅的士電召台',
     role: '夜間上落客點接載',
+    avatarColor: '#b84242',
     unlocked: true,
     voicemail: '「中環上車請講明街口，半夜上太平山請留意霧燈路段。」',
-    autoReply: '司機已接單，預計 3 分鐘到達畢打街口上落客點。',
+    quickReplies: ['畢打街口上車去太平山', '七號碼頭叫車去蘭桂坊'],
+    contextualReply: (txt) => {
+      if (txt.includes('太平山') || txt.includes('山頂')) return '收到！師傅已接單，凌晨上山預計 14 分鐘，落車支援現金或八達通。';
+      return '司機已接單，預計 3 分鐘到達你附近安全上落客點。';
+    },
   },
 ];
 
@@ -192,7 +283,7 @@ const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
 const INITIAL_AGENDA: DailyAgendaItem[] = [
   {
     id: 'ag_gpo',
-    dateLabel: '今日 18:30',
+    dateLabel: '今日 18:00 前',
     title: '郵政總局取回執（《十面埋伏》線索）',
     location: '康樂廣場二號 · 郵政總局',
     targetXZ: [35.1, -152.8],
@@ -218,19 +309,32 @@ const INITIAL_AGENDA: DailyAgendaItem[] = [
     id: 'ag_xmas',
     dateLabel: '12月24日 · 平安夜',
     title: '平安夜維港燈飾巡禮',
-    location: '香港摩天輪 · 海濱廣場',
-    targetXZ: [267, -264],
+    location: '皇后像廣場 · 遮打道',
+    targetXZ: [82, -26],
     done: false,
   },
 ];
 
-function nowHHMM(): string {
-  return new Date().toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', hour12: false });
+const INITIAL_PASSES: WalletPass[] = [
+  {
+    id: 'pass_star_ferry_note',
+    title: '天星小輪 · 中環 ⇄ 尖沙咀',
+    subtitle: '七號碼頭上層 $5.0 · 下層 $4.0',
+    detail: '末班船 23:30，支援手機及實體八達通',
+  },
+];
+
+function storyClockHHMM(): string {
+  try {
+    return formatDecimalHour(useGameStore.getState().hourOfDay);
+  } catch {
+    return '18:30';
+  }
 }
 
 function loadPersisted(): Partial<PhonePayState> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('eason_hk_phone_pay_v1');
     if (!raw) return {};
     return JSON.parse(raw);
   } catch {
@@ -252,6 +356,7 @@ function savePersisted(s: PhonePayState) {
         drafts: s.drafts,
         agenda: s.agenda,
         memos: s.memos,
+        walletPasses: s.walletPasses,
         medium: s.medium,
         balance: s.balance,
         activeMtrTrip: s.activeMtrTrip,
@@ -282,14 +387,13 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
     medium: PaymentMedium
   ): { ok: boolean; message: string } => {
     const now = Date.now();
-    // Task N01: Idempotent guard prevents double charge on frame drops / rapid re-taps
     if (txKey === lastTxKey && now - lastTxAt < 1800) {
       return { ok: true, message: '已感應同一筆交易（防重複扣費）' };
     }
     const st = get();
     if (amount < 0 && st.balance + amount < -35) {
       hkSoundscape.playOctopusBeep(false);
-      const msg = `餘額不足（現有 HK$${st.balance.toFixed(1)}），請增值或選「朋友代買單程票」`;
+      const msg = `餘額不足（現有 HK$${st.balance.toFixed(1)}），請增值或選「阿明代買單程票」`;
       set({ lastTapFeedback: { ok: false, message: msg, balance: st.balance } });
       return { ok: false, message: msg };
     }
@@ -299,7 +403,7 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
     const tx: TransitTransaction = {
       id: `tx_${now}`,
       txKey,
-      time: nowHHMM(),
+      time: storyClockHHMM(),
       operator,
       detail,
       amount,
@@ -326,6 +430,7 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
     doNotDisturb: Boolean(persisted.doNotDisturb),
     activeApp: 'home',
     activeContactId: 'miss_chan',
+    typingContactId: null,
     wallpaperPhotoId: persisted.wallpaperPhotoId ?? null,
     favoritePhotoIds: persisted.favoritePhotoIds ?? [],
     developedPhotoIds: persisted.developedPhotoIds ?? [],
@@ -352,6 +457,9 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
     ],
     agenda: persisted.agenda ?? INITIAL_AGENDA,
     memos: persisted.memos ?? ['畢打街轉角影 35mm 叮叮車', '七號碼頭鐘樓望九龍 ICC'],
+    walletPasses: persisted.walletPasses ?? INITIAL_PASSES,
+    musicPlaying: false,
+    currentTrackIndex: 0,
 
     medium: (persisted.medium as PaymentMedium) || 'mobile_octopus',
     balance: typeof persisted.balance === 'number' ? persisted.balance : 68.5,
@@ -360,7 +468,6 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
     lastTapFeedback: null,
 
     setEra: (era) => {
-      // Task M01: Older eras do not have mobile wallet — switch to physical card automatically
       const nextMedium = era === '2026_smartphone' ? get().medium : 'physical_card';
       commit({ era, medium: nextMedium });
     },
@@ -371,7 +478,7 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
       hkSoundscape.setDialogueDucking(next && get().activeCall !== null);
     },
 
-    unlockPhone: () => set({ phoneLocked: false }),
+    unlockPhone: () => set({ phoneLocked: false, activeApp: 'home' }),
     lockPhone: () => set({ phoneLocked: true, activeApp: 'home' }),
     toggleDnd: () => commit({ doNotDisturb: !get().doNotDisturb }),
     setActiveApp: (activeApp) => set({ activeApp, phoneLocked: false }),
@@ -382,43 +489,50 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
       const text = rawText.trim();
       if (!text && !extra?.photoDataUrl && !extra?.locationLabel) return;
       const st = get();
+      const time = storyClockHHMM();
       const msg: ChatMessage = {
         id: `msg_${Date.now()}`,
         sender: 'me',
         text: text || (extra?.locationLabel ? `📍 分享位置：${extra.locationLabel}` : '📷 傳送了一張現場照片'),
-        time: nowHHMM(),
+        time,
         photoDataUrl: extra?.photoDataUrl,
         locationLabel: extra?.locationLabel,
         read: false,
       };
       const thread = [...(st.messages[contactId] ?? []), msg];
       const nextDrafts = { ...st.drafts, [contactId]: '' };
-      commit({ messages: { ...st.messages, [contactId]: thread }, drafts: nextDrafts });
+      commit({
+        messages: { ...st.messages, [contactId]: thread },
+        drafts: nextDrafts,
+        typingContactId: contactId,
+      });
 
-      // Realistic read delay + character schedule reply (Task M05)
       const contact = st.contacts.find((c) => c.id === contactId);
       if (contact) {
         window.setTimeout(() => {
           const cur = get();
+          const replyText = contact.contextualReply(text, Boolean(extra?.photoDataUrl), Boolean(extra?.locationLabel));
+          const replyTime = storyClockHHMM();
           const curThread = (cur.messages[contactId] ?? []).map((m) =>
             m.id === msg.id ? { ...m, read: true } : m
           );
           const reply: ChatMessage = {
             id: `rep_${Date.now()}`,
             sender: 'them',
-            text: contact.autoReply,
-            time: nowHHMM(),
+            text: replyText,
+            time: replyTime,
             read: true,
           };
           if (!cur.doNotDisturb) hkSoundscape.playPhoneChime('msg');
           commit({
+            typingContactId: cur.typingContactId === contactId ? null : cur.typingContactId,
             messages: { ...cur.messages, [contactId]: [...curThread, reply] },
             notifications: [
-              { id: `nt_${Date.now()}`, app: '訊息', title: contact.name, body: contact.autoReply, time: nowHHMM() },
+              { id: `nt_${Date.now()}`, app: '訊息', title: contact.name, body: replyText, time: replyTime },
               ...cur.notifications.slice(0, 7),
             ],
           });
-        }, 1600);
+        }, 1500);
       }
     },
 
@@ -431,14 +545,29 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
         if (cur && cur.contactId === contactId && cur.status === 'ringing') {
           set({ activeCall: { ...cur, status: 'connected' } });
         }
-      }, 1200);
+      }, 1100);
+    },
+
+    triggerIncomingCall: (contactId) => {
+      if (!get().doNotDisturb) hkSoundscape.playPhoneChime('call');
+      set({
+        phoneOpen: true,
+        activeCall: { contactId, status: 'incoming', seconds: 0 },
+      });
+    },
+
+    simulateTunnelDrop: () => {
+      const cur = get().activeCall;
+      if (!cur) return;
+      set({ activeCall: { ...cur, status: 'tunnel_dropped' } });
+      hkSoundscape.setDialogueDucking(false);
     },
 
     answerCall: () => {
       const cur = get().activeCall;
       if (!cur) return;
       hkSoundscape.setDialogueDucking(true);
-      set({ activeCall: { ...cur, status: 'connected' } });
+      set({ activeCall: { ...cur, status: 'connected' }, activeApp: 'calls', phoneLocked: false });
     },
 
     hangupCall: () => {
@@ -476,10 +605,27 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
       commit({ memos: [trimmed, ...get().memos].slice(0, 20) });
     },
 
+    deleteMemo: (index) => {
+      commit({ memos: get().memos.filter((_, i) => i !== index) });
+    },
+
     toggleAgendaDone: (id) => {
       commit({
         agenda: get().agenda.map((a) => (a.id === id ? { ...a, done: !a.done } : a)),
       });
+    },
+
+    addPass: (pass) => {
+      const existing = get().walletPasses;
+      if (existing.some((p) => p.id === pass.id)) return;
+      commit({ walletPasses: [pass, ...existing].slice(0, 12) });
+    },
+
+    toggleMusicPlay: () => set({ musicPlaying: !get().musicPlaying }),
+    stepMusicTrack: (delta) => {
+      const len = RADIO_TRACKS.length;
+      const next = (get().currentTrackIndex + delta + len) % len;
+      set({ currentTrackIndex: next, musicPlaying: true });
     },
 
     setMedium: (medium) => {
@@ -503,7 +649,7 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
         hkSoundscape.playOctopusBeep(true);
         const msg = `嘟！港鐵入閘成功 · ${station}（介質：${st.medium === 'mobile_octopus' ? '手機八達通' : st.medium === 'physical_card' ? '實體八達通' : '單程票'}）`;
         commit({
-          activeMtrTrip: { entryStation: station, medium: st.medium, enteredAt: nowHHMM() },
+          activeMtrTrip: { entryStation: station, medium: st.medium, enteredAt: storyClockHHMM() },
           lastTapFeedback: { ok: true, message: msg, balance: st.balance },
         });
         return { ok: true, message: msg };
@@ -511,7 +657,7 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
 
       if (!st.activeMtrTrip) {
         hkSoundscape.playOctopusBeep(false);
-        const msg = '未偵測到入閘紀錄（漏拍），請使用下方「客務中心補辦」入口';
+        const msg = '未偵測到入閘紀錄（漏拍），請使用「客務中心重設」入口';
         set({ lastTapFeedback: { ok: false, message: msg, balance: st.balance } });
         return { ok: false, message: msg };
       }
@@ -533,18 +679,16 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
     },
 
     tapBusFare: (route, fare, rebate = 0) => {
-      const res = recordDeduplicatedTx(
+      return recordDeduplicatedTx(
         `bus_${route}_${Math.floor(Date.now() / 3000)}`,
         '專營巴士',
         rebate > 0 ? `${route}（分段回贈 -HK$${rebate.toFixed(1)}）` : `${route} 上車拍卡`,
         -(fare - rebate),
         get().medium
       );
-      return res;
     },
 
     tapTramExit: (stopName) => {
-      // Task N05: Hong Kong Tramways — board at rear (no tap), tap once at front door exit (HK$3.0)
       return recordDeduplicatedTx(
         `tram_exit_${stopName}_${Math.floor(Date.now() / 3000)}`,
         '香港電車',
@@ -570,7 +714,7 @@ export const usePhonePayStore = create<PhonePayState>((set, get) => {
       const tx: TransitTransaction = {
         id: `tx_friend_${Date.now()}`,
         txKey: `friend_${Date.now()}`,
-        time: nowHHMM(),
+        time: storyClockHHMM(),
         operator: '港鐵 MTR',
         detail: `朋友阿明代買單程票 · ${detail}`,
         amount: 0,

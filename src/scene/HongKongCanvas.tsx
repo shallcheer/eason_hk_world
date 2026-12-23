@@ -25,6 +25,9 @@ import { CENTRAL_BUILDINGS } from '../data/realCentralGIS';
 import { buildLandmarkProfile, KOWLOON_ICC_LANDMARK } from '../data/landmarkProfiles';
 import { computeWalkingRoute, distanceToRoute } from './navigation';
 import { usePhonePayStore } from '../store/phonePayStore';
+import { useStoryStore } from '../store/storyStore';
+import { useDirectorStore, lensMmToVerticalFov } from '../store/directorStore';
+import { CENTRAL_STORY_VENUES, WORLD_TRANSIT_GATES } from '../data/storyTimeline';
 import { hkSoundscape } from '../audio/hkSoundscape';
 
 function damp(cur: number, target: number, lambda: number, dt: number): number {
@@ -113,6 +116,51 @@ export const HongKongCanvas: React.FC = () => {
     const world = buildCentralWorld();
     scene.add(world.root);
 
+    // Task J05: 3-Phase Central Christmas Tree & Festive Fairy Lights (Statue Square)
+    const festivalGroup = new THREE.Group();
+    const xmasTreeGroup = new THREE.Group();
+    const statueY = ground(82, -26);
+    xmasTreeGroup.position.set(82, statueY, -26);
+    const treeMat = new THREE.MeshStandardMaterial({ color: 0x16422b, roughness: 0.85 });
+    const treeCone1 = new THREE.Mesh(new THREE.ConeGeometry(4.2, 10, 12), treeMat);
+    treeCone1.position.y = 5.4;
+    const treeCone2 = new THREE.Mesh(new THREE.ConeGeometry(3.1, 7.5, 12), treeMat);
+    treeCone2.position.y = 10.6;
+    const treeCone3 = new THREE.Mesh(new THREE.ConeGeometry(1.9, 5.0, 12), treeMat);
+    treeCone3.position.y = 14.8;
+    const starMat = new THREE.MeshStandardMaterial({
+      color: 0xffe49e,
+      emissive: 0xffc65c,
+      emissiveIntensity: 2.2,
+    });
+    const treeStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), starMat);
+    treeStar.position.y = 17.8;
+    const treeGlow = new THREE.PointLight(0xffbe6b, 42, 46, 1.8);
+    treeGlow.position.set(0, 9.5, 0);
+    xmasTreeGroup.add(treeCone1, treeCone2, treeCone3, treeStar, treeGlow);
+
+    const fairyGeo = new THREE.SphereGeometry(0.14, 6, 6);
+    const fairyMat = new THREE.MeshStandardMaterial({
+      color: 0xffdf99,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.8,
+    });
+    const fairyCount = 72;
+    const fairyInst = new THREE.InstancedMesh(fairyGeo, fairyMat, fairyCount);
+    const fairyDummy = new THREE.Object3D();
+    for (let i = 0; i < fairyCount; i++) {
+      const h = 1.6 + (i / fairyCount) * 14.2;
+      const r = Math.max(0.55, 4.15 * (1 - h / 17.2));
+      const ang = i * 1.45;
+      fairyDummy.position.set(Math.cos(ang) * r, h, Math.sin(ang) * r);
+      fairyDummy.updateMatrix();
+      fairyInst.setMatrixAt(i, fairyDummy.matrix);
+    }
+    fairyInst.instanceMatrix.needsUpdate = true;
+    xmasTreeGroup.add(fairyInst);
+    festivalGroup.add(xmasTreeGroup);
+    scene.add(festivalGroup);
+
     const rain = new RainSystem(2400);
     scene.add(rain.lines);
 
@@ -195,6 +243,7 @@ export const HongKongCanvas: React.FC = () => {
     let lastScreen = initial.screen;
     let lastTeleportNonce = initial.teleportNonce;
     let lastCaptureCount = initial.captureRequested;
+    let recordAccum = 0;
 
     const pivotVec = new THREE.Vector3();
     const camDirVec = new THREE.Vector3();
@@ -339,6 +388,16 @@ export const HongKongCanvas: React.FC = () => {
           st.setModal('none');
           return;
         }
+        const story = useStoryStore.getState();
+        if (story.activeVenueModal) {
+          story.setActiveVenueModal(null);
+          return;
+        }
+        const dir = useDirectorStore.getState();
+        if (dir.directorOpen) {
+          dir.toggleDirector(false);
+          return;
+        }
         const phone = usePhonePayStore.getState();
         if (phone.phoneOpen) {
           phone.togglePhone(false);
@@ -354,6 +413,15 @@ export const HongKongCanvas: React.FC = () => {
 
       if (code === 'KeyP' && !e.repeat && st.modal === 'none') {
         usePhonePayStore.getState().togglePhone();
+        return;
+      }
+      if (code === 'KeyJ' && !e.repeat && st.modal === 'none') {
+        const s = useStoryStore.getState();
+        s.setActiveVenueModal(s.activeVenueModal ? null : 'story_hub');
+        return;
+      }
+      if (code === 'KeyO' && !e.repeat && st.modal === 'none') {
+        useDirectorStore.getState().toggleDirector();
         return;
       }
 
@@ -427,6 +495,28 @@ export const HongKongCanvas: React.FC = () => {
               sitStyle = 'bench';
               isSitting = true;
               st.showToast(seat.label[st.settings.language]);
+            } else {
+              // Task J02-J07 & N02-N06: Interact with nearby 3D Story Venue or 3D Octopus Transit Gate!
+              const storySt = useStoryStore.getState();
+              if (storySt.nearbyVenueId) {
+                storySt.setActiveVenueModal(storySt.nearbyVenueId);
+              } else if (storySt.nearbyGateId) {
+                const gate = WORLD_TRANSIT_GATES.find((g) => g.id === storySt.nearbyGateId);
+                if (gate) {
+                  const pay = usePhonePayStore.getState();
+                  const res =
+                    gate.kind === 'mtr_entry'
+                      ? pay.activeMtrTrip
+                        ? pay.tapMtrGate(gate.station, true, gate.fare)
+                        : pay.tapMtrGate(gate.station, false)
+                      : gate.kind === 'ferry'
+                        ? pay.tapFerryOrOther('天星小輪', '七號上層閘口', gate.fare)
+                        : gate.kind === 'tram'
+                          ? pay.tapTramExit(gate.station)
+                          : pay.tapBusFare(gate.station, gate.fare, 2.0);
+                  st.showToast(res.message);
+                }
+              }
             }
           }
         }
@@ -548,8 +638,10 @@ export const HongKongCanvas: React.FC = () => {
         smoothLookAt.set(playerPos.x + fx * 12, playerPos.y + 1.45, playerPos.z + fz * 12);
       }
 
-      // 1. Real Astronomical HK Time + 4 Seasons + Weather Atmosphere
-      const atmo = computeAtmosphereState(st.hourOfDay, st.season, st.weather, st.solarInfo);
+      // 1. Real Astronomical HK Time + 4 Seasons + Weather Atmosphere (with Task O05 Shot Lighting Lock)
+      const dirSt = useDirectorStore.getState();
+      const effectiveHour = dirSt.directorOpen && dirSt.lockShotLighting ? dirSt.lockedHour : st.hourOfDay;
+      const atmo = computeAtmosphereState(effectiveHour, st.season, st.weather, st.solarInfo);
       const lerpRate = Math.min(1, dt * 3.5);
 
       sunDirVec.set(...atmo.sunPosition).normalize();
@@ -587,17 +679,28 @@ export const HongKongCanvas: React.FC = () => {
       fog.color.lerp(atmo.fogColor, lerpRate);
       fog.density = THREE.MathUtils.lerp(fog.density, atmo.fogDensity * 0.72, lerpRate);
 
-      // Task I01 & F09: Crisp exposure + 1st-person exposure lock EV bias
+      // Task I01 & F09 & O05: Crisp exposure + 1st-person EV bias + Director Shot Lighting Lock
       const baseExposure = atmo.isNight ? 1.12 : 1.02;
+      const activeEv = dirSt.directorOpen && dirSt.lockShotLighting ? dirSt.lockedEv : st.settings.exposureBias;
       const targetExposure =
-        st.cameraMode === 'first'
-          ? baseExposure * Math.pow(2, st.settings.exposureBias * 0.5)
+        st.cameraMode === 'first' || (dirSt.directorOpen && dirSt.lockShotLighting)
+          ? baseExposure * Math.pow(2, activeEv * 0.5)
           : baseExposure;
       renderer.toneMappingExposure = THREE.MathUtils.lerp(
         renderer.toneMappingExposure,
         targetExposure,
         lerpRate
       );
+
+      // Task J05: Live 3-phase Christmas decoration visibility & brightness
+      const festMode = useStoryStore.getState().festivalMode;
+      festivalGroup.visible = festMode === 'pre_xmas' || festMode === 'xmas_eve';
+      if (festivalGroup.visible) {
+        const festBright = festMode === 'xmas_eve' ? 1.0 : 0.52;
+        const nightBoost = atmo.isNight ? 1.25 : 0.35;
+        treeGlow.intensity = 42 * festBright * nightBoost;
+        fairyMat.emissiveIntensity = (1.5 + Math.sin(elapsed * 3.2) * 0.35) * festBright * nightBoost;
+      }
 
       sunLight.color.lerp(atmo.sunColor, lerpRate);
       sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, atmo.sunIntensity, lerpRate);
@@ -912,12 +1015,45 @@ export const HongKongCanvas: React.FC = () => {
         smoothCamPitch = damp(smoothCamPitch, camPitch, 16, dt);
         smoothShoulder = damp(smoothShoulder, st.settings.cameraShoulder, 10, dt);
 
-        // Task F09: 35mm full-frame vertical FOV = 37.8° in 1st-person photography mode; 48° in 3rd-person
-        const targetFov = st.cameraMode === 'first' ? 37.8 : 48;
+        // Task F09 & O03: 35mm full-frame vertical FOV = 37.8° in 1st-person; Director Virtual Lens 24/35/50/85mm
+        const targetFov = dirSt.directorOpen
+          ? lensMmToVerticalFov(dirSt.lensMm)
+          : st.cameraMode === 'first'
+            ? 37.8
+            : 48;
         if (Math.abs(smoothFov - targetFov) > 0.05) {
           smoothFov = damp(smoothFov, targetFov, 10, dt);
           camera.fov = smoothFov;
           camera.updateProjectionMatrix();
+        }
+
+        // Task O01 & O02 & O05: Director Take Recording / Deterministic Replay + Fill Rim Light Boost
+        avatarLight.intensity = dirSt.directorOpen && dirSt.fillRimBoost ? 9.6 : 6.2;
+        if (dirSt.isRecording) {
+          recordAccum += dt;
+          if (recordAccum >= 1 / 24) {
+            recordAccum -= 1 / 24;
+            dirSt.pushRecordedFrame({
+              x: playerPos.x,
+              y: playerPos.y,
+              z: playerPos.z,
+              yaw: playerYaw,
+              pitch: camPitch,
+              hourOfDay: st.hourOfDay,
+              weather: st.weather,
+              floorLayer,
+              posture: isSitting ? 'sit' : 'stand',
+            });
+          }
+        }
+        const activeTake = dirSt.directorOpen ? dirSt.takes.find((t) => t.id === dirSt.activeTakeId) : null;
+        const replayFrame =
+          dirSt.directorOpen && !dirSt.isRecording && activeTake && activeTake.frames.length > 0 && (dirSt.isPlaying || dirSt.playheadFrame > 0)
+            ? activeTake.frames[Math.min(dirSt.playheadFrame, activeTake.frames.length - 1)]
+            : null;
+        if (replayFrame) {
+          avatar.group.position.set(replayFrame.x, replayFrame.y, replayFrame.z);
+          avatar.group.rotation.y = replayFrame.yaw;
         }
 
         const cosP = Math.cos(smoothCamPitch);
@@ -926,7 +1062,44 @@ export const HongKongCanvas: React.FC = () => {
         const lookDirY = -sinP;
         const lookDirZ = -Math.cos(smoothCamYaw) * cosP;
 
-        if (st.cameraMode === 'third') {
+        // Task O03 & O04: Director Virtual Camera Rig overrides when Director Mode is open & rig != follow
+        if (dirSt.directorOpen && (dirSt.rigMode !== 'follow' || replayFrame)) {
+          const subjectX = replayFrame ? replayFrame.x : playerPos.x;
+          const subjectY = replayFrame ? replayFrame.y : playerPos.y;
+          const subjectZ = replayFrame ? replayFrame.z : playerPos.z;
+          const subjectYaw = replayFrame ? replayFrame.yaw : playerYaw;
+          const orbitRad = subjectYaw + (dirSt.orbitAngleDeg * Math.PI) / 180;
+          const rigDist =
+            dirSt.rigMode === 'pov'
+              ? 0.01
+              : dirSt.rigMode === 'ots'
+                ? 2.2
+                : dirSt.rigMode === 'telephoto_street'
+                  ? 18.0
+                  : dirSt.rigMode === 'fixed_tripod'
+                    ? 8.5
+                    : 5.2;
+          const railX = Math.cos(orbitRad) * dirSt.dollyOffset;
+          const railZ = -Math.sin(orbitRad) * dirSt.dollyOffset;
+          if (dirSt.rigMode === 'pov') {
+            camera.position.set(subjectX, subjectY + dirSt.eyelineHeight, subjectZ);
+          } else {
+            camera.position.set(
+              subjectX + Math.sin(orbitRad) * rigDist + railX,
+              subjectY + dirSt.eyelineHeight + (dirSt.rigMode === 'telephoto_street' ? 0.6 : 0.15),
+              subjectZ + Math.cos(orbitRad) * rigDist + railZ
+            );
+          }
+          if (dirSt.lookTarget === 'clock_tower') {
+            camera.lookAt(154, 16, -506);
+          } else if (dirSt.lookTarget === 'ifc_crown') {
+            camera.lookAt(-60, 120, -210);
+          } else if (dirSt.lookTarget === 'actor_partner') {
+            camera.lookAt(subjectX - Math.sin(subjectYaw) * 4, subjectY + dirSt.eyelineHeight, subjectZ - Math.cos(subjectYaw) * 4);
+          } else {
+            camera.lookAt(subjectX, subjectY + dirSt.eyelineHeight - 0.12, subjectZ);
+          }
+        } else if (st.cameraMode === 'third') {
           const runBoost = isRunning && moveSpeed > 2.8 ? 0.45 : 0;
           const targetDist = isSitting ? Math.max(2.6, Math.min(userCamDist, 3.0)) : userCamDist + runBoost;
           const rightOffset = 0.46 * smoothShoulder;
@@ -1016,6 +1189,29 @@ export const HongKongCanvas: React.FC = () => {
           const nearBld = findNearbyCentralBuilding(playerPos.x, playerPos.z, lang);
           const nearSt = findNearestCentralStreet(playerPos.x, playerPos.z, lang);
           const nearSeat = !isSitting ? findNearestSeat() : null;
+          // Proximity scan for Story Venues (J02-J07) & 3D Octopus Transit Gates (N02-N06)
+          let nearVenue: (typeof CENTRAL_STORY_VENUES)[number]['id'] | null = null;
+          let bestVenueD = Infinity;
+          for (const v of CENTRAL_STORY_VENUES) {
+            const d = Math.hypot(playerPos.x - v.xz[0], playerPos.z - v.xz[1]);
+            if (d < v.triggerRadius && d < bestVenueD) {
+              bestVenueD = d;
+              nearVenue = v.id;
+            }
+          }
+          let nearGate: string | null = null;
+          let bestGateD = Infinity;
+          for (const g of WORLD_TRANSIT_GATES) {
+            const d = Math.hypot(playerPos.x - g.xz[0], playerPos.z - g.xz[1]);
+            if (d < g.radius && d < bestGateD) {
+              bestGateD = d;
+              nearGate = g.id;
+            }
+          }
+          const storySt = useStoryStore.getState();
+          if (storySt.nearbyVenueId !== nearVenue) storySt.setNearbyVenueId(nearVenue);
+          if (storySt.nearbyGateId !== nearGate) storySt.setNearbyGateId(nearGate);
+
           st.syncPlayerTransform(
             [playerPos.x, playerPos.y, playerPos.z],
             camYaw,

@@ -1,6 +1,8 @@
 import React from 'react';
 import {
+  BookOpen,
   Camera,
+  Clapperboard,
   Clock,
   Cloud,
   CloudFog,
@@ -27,6 +29,9 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { usePhonePayStore } from '../store/phonePayStore';
+import { useStoryStore } from '../store/storyStore';
+import { useDirectorStore } from '../store/directorStore';
+import { CENTRAL_STORY_VENUES, WORLD_TRANSIT_GATES } from '../data/storyTimeline';
 import { t, UI_TEXT } from '../i18n/translations';
 import { DISTRICTS, TimeOfDay, WeatherType } from '../data/worldData';
 import { formatDecimalHour, SeasonType } from '../scene/hkAstronomy';
@@ -100,7 +105,9 @@ export const GameHUD: React.FC = () => {
   } = useGameStore();
 
   const [showAtmoPanel, setShowAtmoPanel] = React.useState(false);
-  const { phoneOpen, togglePhone, soundMuted, toggleSoundMute, balance } = usePhonePayStore();
+  const { phoneOpen, togglePhone, soundMuted, toggleSoundMute, balance, activeMtrTrip, tapMtrGate, tapFerryOrOther, tapTramExit, tapBusFare } = usePhonePayStore();
+  const { nearbyVenueId, nearbyGateId, setActiveVenueModal, storyClockActive, storyDateLabel } = useStoryStore();
+  const { directorOpen, toggleDirector } = useDirectorStore();
 
   const lang = settings.language;
   const district = DISTRICTS[currentDistrict];
@@ -284,7 +291,7 @@ export const GameHUD: React.FC = () => {
                   gap: 7,
                 }}
               >
-                <span>{hkDateString}</span>
+                <span>{storyClockActive ? storyDateLabel : hkDateString}</span>
                 <span>·</span>
                 <span>{t(UI_TEXT.seasons[season], lang)}</span>
                 <span>·</span>
@@ -440,6 +447,18 @@ export const GameHUD: React.FC = () => {
               accent={phoneOpen}
               label={lang === 'en' ? `Phone [P]` : `手機 [P] · $${Math.round(balance)}`}
               onClick={() => togglePhone()}
+            />
+            <HudButton
+              icon={<BookOpen size={13} />}
+              accent={storyClockActive}
+              label={lang === 'en' ? 'Story [J]' : '劇情 [J]'}
+              onClick={() => setActiveVenueModal('story_hub')}
+            />
+            <HudButton
+              icon={<Clapperboard size={13} />}
+              accent={directorOpen}
+              label={lang === 'en' ? 'Director [O]' : '導演 [O]'}
+              onClick={() => toggleDirector()}
             />
             <HudButton
               icon={<Images size={13} />}
@@ -665,6 +684,71 @@ export const GameHUD: React.FC = () => {
             </span>
           </div>
         )}
+
+        {!nearbySeatLabel && playerPosture !== 'sit' && nearbyVenueId && (() => {
+          const venue = CENTRAL_STORY_VENUES.find((v) => v.id === nearbyVenueId);
+          if (!venue) return null;
+          return (
+            <button
+              onClick={() => setActiveVenueModal(venue.id)}
+              className="hk-glass-strong"
+              style={{
+                borderRadius: 999,
+                padding: '7px 16px',
+                fontSize: 12,
+                color: '#fde68a',
+                borderColor: 'rgba(217, 167, 96, 0.55)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                pointerEvents: 'auto',
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ padding: '1px 6px', borderRadius: 4, background: 'rgba(217,167,96,0.28)', fontFamily: 'monospace', fontWeight: 700 }}>E</span>
+              <span>進入劇情點 · {venue.title}</span>
+            </button>
+          );
+        })()}
+
+        {!nearbySeatLabel && playerPosture !== 'sit' && !nearbyVenueId && nearbyGateId && (() => {
+          const gate = WORLD_TRANSIT_GATES.find((g) => g.id === nearbyGateId);
+          if (!gate) return null;
+          const handleGateTap = () => {
+            let res: { ok: boolean; message: string };
+            if (gate.kind === 'mtr_entry') {
+              res = activeMtrTrip ? tapMtrGate(gate.station, true, gate.fare) : tapMtrGate(gate.station, false);
+            } else if (gate.kind === 'ferry') {
+              res = tapFerryOrOther('天星小輪', '七號上層閘口', gate.fare);
+            } else if (gate.kind === 'tram') {
+              res = tapTramExit(gate.station);
+            } else {
+              res = tapBusFare(gate.station, gate.fare, 2.0);
+            }
+            showToast(res.message);
+          };
+          return (
+            <button
+              onClick={handleGateTap}
+              className="hk-glass-strong"
+              style={{
+                borderRadius: 999,
+                padding: '7px 16px',
+                fontSize: 12,
+                color: '#7ef3c0',
+                borderColor: 'rgba(91, 232, 169, 0.52)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                pointerEvents: 'auto',
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ padding: '1px 6px', borderRadius: 4, background: 'rgba(91,232,169,0.24)', fontFamily: 'monospace', fontWeight: 700 }}>E</span>
+              <span>拍八達通 · {gate.label}</span>
+            </button>
+          );
+        })()}
 
         {toastMessage && (
           <div
