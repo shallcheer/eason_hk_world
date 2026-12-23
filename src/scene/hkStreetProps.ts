@@ -219,10 +219,33 @@ export function buildCentralStreetProps(
     lightbox.position.set(2.95, 1.55, 0.05);
     g.add(lightbox);
 
-    // Stainless steel waiting bench
+    // Stainless steel waiting bench + Task C06: Bus queue channel rail (with bypass clearance) & yellow boarding door marker
     const bench = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.45), silverSteelMat);
     bench.position.set(-1.1, 0.52, -0.45);
     g.add(bench);
+
+    // Queue divider bar leaving >1.6m sidewalk bypass behind shelter
+    const qBar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.045, 0.045), silverSteelMat);
+    qBar.position.set(-1.4, 0.96, 0.88);
+    g.add(qBar);
+    for (const qx of [-2.55, -0.25]) {
+      const qPost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.98, 8), silverSteelMat);
+      qPost.position.set(qx, 0.49, 0.88);
+      g.add(qPost);
+    }
+    // Kerbside yellow boarding door line & solid lightbox footing collider
+    const doorMark = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.8, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0xf3bd36, roughness: 0.82 })
+    );
+    doorMark.rotation.x = -Math.PI / 2;
+    doorMark.position.set(1.2, 0.04, 1.15);
+    g.add(doorMark);
+    // Steel mounting bracket anchoring lightbox to canopy (Task C02)
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.28), darkSteelMat);
+    bracket.position.set(2.95, 2.55, 0.05);
+    g.add(bracket);
+    obstacle(x + Math.cos(rotY) * 2.95, z - Math.sin(rotY) * 2.95, 0.42, 1.95, rotY);
 
     // Subtle warm shelter overhead light
     const light = new THREE.PointLight(0xffe0a8, 5.5, 15, 1.8);
@@ -321,10 +344,23 @@ export function buildCentralStreetProps(
     canopy.rotation.x = 0.08;
     g.add(canopy);
 
-    // Recessed entrance with a lit soffit, open front and two glass balustrades.
+    // Recessed entrance with a lit soffit, open front, two glass balustrades + Task G02/G03 descending steps & paid-zone preview!
     const rear = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.45, 0.12), darkSteelMat);
     rear.position.set(0, 1.73, -1.8);
     g.add(rear);
+    for (let st = 0; st < 5; st++) {
+      const tread = new THREE.Mesh(
+        new THREE.BoxGeometry(4.2, 0.14, 0.38),
+        new THREE.MeshStandardMaterial({ color: 0x626870, roughness: 0.72 })
+      );
+      tread.position.set(0, 0.06 - st * 0.16, 0.9 - st * 0.42);
+      g.add(tread);
+    }
+    for (const gx of [-1.25, 0, 1.25]) {
+      const gateBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.95, 0.65), silverSteelMat);
+      gateBody.position.set(gx, 0.48, -1.22);
+      g.add(gateBody);
+    }
     const strip = new THREE.Mesh(new THREE.BoxGeometry(4.25, 0.08, 0.45),
       new THREE.MeshBasicMaterial({ color: 0xffe3b0 }));
     strip.position.set(0, 3.32, 0.4);
@@ -335,6 +371,31 @@ export function buildCentralStreetProps(
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 3.65), silverSteelMat);
       rail.position.set(x, 1.08, 0);
       g.add(glass, rail);
+    }
+    if (stationZh === '香港站') {
+      const hkLineTex = createNeonSignTexture(
+        '機場快綫 · 東涌綫 | 步行往中環站',
+        'AIRPORT EXPRESS · TUNG CHUNG LINE · LINK TO CENTRAL',
+        '#0c4a55',
+        '#2dd4bf',
+        '#ffffff',
+        false
+      );
+      const hkLineMat = new THREE.MeshStandardMaterial({
+        map: hkLineTex,
+        emissiveMap: hkLineTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.88,
+      });
+      neonMaterials.push(hkLineMat);
+      const subFascia = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.58, 0.14), [
+        darkSteelMat, darkSteelMat, darkSteelMat, darkSteelMat, hkLineMat, hkLineMat,
+      ]);
+      subFascia.position.set(0, 2.48, 2.08);
+      g.add(subFascia);
+      const trolleyBay = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 0.65), silverSteelMat);
+      trolleyBay.position.set(3.25, 0.45, 0.6);
+      g.add(trolleyBay);
     }
 
     // Iconic Hong Kong MTR Crimson Station Fascia Signboard
@@ -375,7 +436,7 @@ export function buildCentralStreetProps(
     group.add(g);
   };
 
-  // Real Central & Hong Kong Station MTR Entrances at verified OSM street locations!
+  // Real Central & Hong Kong Station MTR Entrances at verified OSM street locations! (Tasks G01, G02, G03)
   addHKMTRCanopy(-145.6, 41.8, Math.PI, '中環站', 'G', 'CENTRAL · LANDMARK');
   addHKMTRCanopy(-198.8, 43.1, 0.2, '中環站', 'D1', 'CENTRAL · PEDDER ST');
   addHKMTRCanopy(-168.5, -32.2, 0.1, '中環站', 'B', 'CENTRAL · WORLD-WIDE');
@@ -384,6 +445,39 @@ export function buildCentralStreetProps(
   addHKMTRCanopy(35.1, 122.4, Math.PI, '中環站', 'K', 'CENTRAL · STATUE SQ');
   addHKMTRCanopy(-56.4, -214.0, 0.0, '香港站', 'D', 'HONG KONG · EXCHANGE SQ');
   addHKMTRCanopy(-75.7, -350.9, Math.PI, '香港站', 'F', 'HONG KONG · IFC MALL');
+
+  // Task G01: Closed Exit E maintenance barrier + clear bilingual alternate-route board (excluded from A* routing!)
+  {
+    const cg = new THREE.Group();
+    cg.position.set(-94.5, 0, 42.5);
+    const closedTex = createNeonSignTexture(
+      '中環站 E出口暫閉 · 請改行 G出口',
+      'EXIT E CLOSED · USE EXIT G (LANDMARK)',
+      '#78350f',
+      '#fbbf24',
+      '#fef3c7',
+      false
+    );
+    const closedMat = new THREE.MeshStandardMaterial({
+      map: closedTex,
+      emissiveMap: closedTex,
+      emissive: new THREE.Color(0xfef3c7),
+      emissiveIntensity: 0.72,
+    });
+    neonMaterials.push(closedMat);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.05, 0.14), [
+      darkSteelMat, darkSteelMat, darkSteelMat, darkSteelMat, closedMat, closedMat,
+    ]);
+    board.position.set(0, 1.35, 0);
+    cg.add(board);
+    for (const lx of [-1.15, 1.15]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.35, 8), darkSteelMat);
+      leg.position.set(lx, 0.67, 0);
+      cg.add(leg);
+    }
+    group.add(cg);
+    obstacle(-94.5, 42.5, 2.7, 0.65, 0);
+  }
 
   // ========================
   // 5. PEDDER ST × DES VOEUX RD C ROAD MARKINGS (Task B03: polygonOffset + single non-flickering layer)
@@ -450,13 +544,21 @@ export function buildCentralStreetProps(
     }
   }
 
+  // Task C02 & C03: Street plaques with solid steel mounting collar, house-number range & directional arrows + road "慢駛 SLOW" markings
   const addStreetPlaque = (x: number, z: number, rotY: number, zh: string, en: string) => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 2.5, 8), darkSteelMat);
-    pole.position.set(x, 1.25, z);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.18, 10), darkSteelMat);
+    base.position.set(x, 0.09, z);
+    group.add(base);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 2.65, 8), darkSteelMat);
+    pole.position.set(x, 1.32, z);
     group.add(pole);
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.14), silverSteelMat);
+    clamp.position.set(x, 2.72, z);
+    clamp.rotation.y = rotY;
+    group.add(clamp);
     const tex = createStreetPlaqueTexture(zh, en);
     const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42 });
-    const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.48, 0.08), [
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.52, 0.08), [
       darkSteelMat,
       darkSteelMat,
       darkSteelMat,
@@ -467,31 +569,125 @@ export function buildCentralStreetProps(
     plaque.position.set(x, 2.72, z);
     plaque.rotation.y = rotY;
     group.add(plaque);
+    obstacle(x, z, 0.3, 0.3, 0);
   };
 
-  addStreetPlaque(...corner(-10,-5.9),axis,'畢打街','PEDDER ST');
-  addStreetPlaque(...corner(9.7,8.5),axis-Math.PI/2,'德輔道中','DES VOEUX RD C');
-  addStreetPlaque(-245.8,89.0,-.90,'皇后大道中',"QUEEN’S RD C");
-  addStreetPlaque(-285.8,48.1,.63,'德己立街',"D'AGUILAR ST");
-  addStreetPlaque(-138.0, 211.0, 0.15, '皇后大道中', "QUEEN'S RD C");
-  addStreetPlaque(55.0, -485.0, 0.0, '民光街', 'MAN KWONG ST');
+  addStreetPlaque(...corner(-10,-5.9),axis,'← 畢打街 1–20','PEDDER ST →');
+  addStreetPlaque(...corner(9.7,8.5),axis-Math.PI/2,'← 德輔道中 19–88','DES VOEUX RD C →');
+  addStreetPlaque(-245.8,89.0,-.90,'皇后大道中 1–48',"QUEEN’S RD C →");
+  addStreetPlaque(-285.8,48.1,.63,'德己立街 1–36 ↑',"D'AGUILAR ST");
+  addStreetPlaque(-138.0, 211.0, 0.15, '皇后大道中 16–30', "QUEEN'S RD C");
+  addStreetPlaque(55.0, -485.0, 0.0, '← 民光街 往7–10號碼頭', 'MAN KWONG ST →');
 
-  // Classic Iconic Hong Kong Orange Litter Bins (食物環境衞生署橙色垃圾桶!)
+  // Task C03: Painted Hong Kong Road "慢駛 SLOW" approach markings (single non-flickering polygonOffset layer)
+  const makeRoadSlowMarking = (x: number, z: number, rotY: number) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 76px "Noto Sans TC", sans-serif';
+    ctx.fillText('慢 駛', 128, 92);
+    ctx.font = 'bold 58px Arial, sans-serif';
+    ctx.fillText('SLOW', 128, 178);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      transparent: true,
+      roughness: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.8), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = rotY;
+    m.position.set(x, 0.095, z);
+    m.renderOrder = 3;
+    group.add(m);
+  };
+  makeRoadSlowMarking(...corner(0, -15.5), axis);
+  makeRoadSlowMarking(...corner(0, 15.5), axis + Math.PI);
+
+  // Classic Iconic Hong Kong Orange Litter Bins (食物環境衞生署橙色垃圾桶 — Task C05: solid base plinth + clear of crossing buttons!)
   const hkOrangeMat = new THREE.MeshStandardMaterial({ color: 0xe6611c, roughness: 0.45, metalness: 0.15 });
+  const hkHydrantRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.38, metalness: 0.35 });
+  const hkPostGreenMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.42, metalness: 0.25 });
   for (const [bx, bz] of [
-    corner(-10.3,11.6),
-    corner(10.3,-11.6),
-    corner(-15.4,-5.1),
+    corner(-12.2, 12.6),
+    corner(12.2, -12.6),
+    corner(-16.4, -5.4),
     [52.0, -486.0],
     [238.0, -356.0],
   ]) {
-    obstacle(bx,bz,.46,.46,0);
-    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.96, 12), hkOrangeMat);
-    bin.position.set(bx, 0.48, bz);
+    obstacle(bx, bz, 0.48, 0.48, 0);
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.08, 12), darkSteelMat);
+    plinth.position.set(bx, 0.04, bz);
+    group.add(plinth);
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.94, 12), hkOrangeMat);
+    bin.position.set(bx, 0.52, bz);
     group.add(bin);
     const lid = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), darkSteelMat);
-    lid.position.set(bx, 0.96, bz);
+    lid.position.set(bx, 0.99, bz);
     group.add(lid);
+  }
+
+  // Task C05: Authentic HK Cast-Iron Red Fire Hydrants, Green Hongkong Post Pillar Boxes, Feeder Boxes & Anti-Ram Bollards
+  for (const [hx, hz] of [
+    corner(-13.8, -6.2),
+    [66.0, -486.5],
+    [-258.0, 74.0],
+  ]) {
+    obstacle(hx, hz, 0.42, 0.42, 0);
+    const hBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.12, 10), darkSteelMat);
+    hBase.position.set(hx, 0.06, hz);
+    const hBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.68, 10), hkHydrantRedMat);
+    hBody.position.set(hx, 0.44, hz);
+    const hCap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), hkHydrantRedMat);
+    hCap.position.set(hx, 0.8, hz);
+    const hNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 8), silverSteelMat);
+    hNozzle.rotation.z = Math.PI / 2;
+    hNozzle.position.set(hx, 0.6, hz);
+    group.add(hBase, hBody, hCap, hNozzle);
+  }
+
+  for (const [px, pz] of [
+    [94.5, -422.5],
+    corner(13.2, 6.4),
+  ]) {
+    obstacle(px, pz, 0.56, 0.56, 0);
+    const pBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.31, 0.14, 14), darkSteelMat);
+    pBase.position.set(px, 0.07, pz);
+    const pBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 1.24, 14), hkPostGreenMat);
+    pBody.position.set(px, 0.74, pz);
+    const pCap = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.28, 0.14, 14), hkPostGreenMat);
+    pCap.position.set(px, 1.4, pz);
+    group.add(pBase, pBody, pCap);
+  }
+
+  for (const [ex, ez] of [
+    [-162.0, -16.0],
+    [76.0, -486.0],
+  ]) {
+    obstacle(ex, ez, 1.15, 0.62, 0);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 0.64), darkSteelMat);
+    plinth.position.set(ex, 0.07, ez);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.38, 0.56), new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.55, metalness: 0.45 }));
+    cab.position.set(ex, 0.82, ez);
+    group.add(plinth, cab);
+  }
+  for (let b = 0; b < 5; b++) {
+    const bx = 148.0 + b * 2.2;
+    const bz = -492.5;
+    obstacle(bx, bz, 0.26, 0.26, 0);
+    const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.095, 0.86, 10), silverSteelMat);
+    bol.position.set(bx, 0.43, bz);
+    group.add(bol);
   }
 
   // Hero Warm Intersection Streetlight Pools (eliminates dark urban canyon!)

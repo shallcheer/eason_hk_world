@@ -1342,7 +1342,7 @@ export function buildCentralWorld(): CentralWorldHandles {
     for (const fm of foliageMaterials) {
       fm.color.lerp(targetLeaf, Math.min(1, dt * 2.5));
     }
-    hkFoliage.updateSeason(dt, season);
+    hkFoliage.updateSeason(dt, season, elapsed);
   };
 
   return {

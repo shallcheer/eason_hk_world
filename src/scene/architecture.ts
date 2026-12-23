@@ -141,6 +141,15 @@ export function garden(d:Details){
       d.box(x,h+0.36,z,1.8,0.72,5.6,0x2b4d30,0,'box');
     }
   }
+  // Task E11: Granite tree root-planter curbs around Chater Garden palms & pool overflow trough
+  for (const [px, pz] of [[188, 152], [236, 152], [188, 202], [236, 202]]) {
+    const ph = ground(px, pz);
+    d.box(px, ph + 0.16, pz, 2.2, 0.32, 2.2, stone);
+    d.box(px, ph + 0.24, pz, 1.82, 0.22, 1.82, 0x3b2f26);
+  }
+  // Overflow drain channel around fountain pool perimeter
+  d.box(212, y + 0.05, 177 + 5.75, 18.2, 0.06, 0.32, ink);
+  d.box(212, y + 0.05, 177 - 5.75, 18.2, 0.06, 0.32, ink);
 }
 
 export function walkway(d:Details){
@@ -148,6 +157,10 @@ export function walkway(d:Details){
   for(let z=bridgeEnd;z<bridgeStart;z+=0.5){
     const h=deckY(z+0.25);
     d.box(x,h-0.21,z+0.25,4.6,0.42,0.505,0x929899);
+    // Task C09: Expansion joint stainless steel plates every 12m along footbridge deck
+    if (Math.abs((z - bridgeEnd) % 12) < 0.5) {
+      d.box(x, h + 0.015, z + 0.25, 4.58, 0.025, 0.14, steel);
+    }
   }
   for(const dir of [-1,1]){
     const sx=x+dir*2.2;
@@ -159,6 +172,8 @@ export function walkway(d:Details){
       d.box(sx,7.55,z,0.15,3.1,0.15,ink);
       d.box(sx,9.14,z,0.28,0.28,4.98,0x306357);
     }
+    // Task C09: Continuous canopy rainwater gutter eaves along both roof edges
+    d.box(x + dir * 2.66, 9.04, -463, 0.16, 0.2, 83, ink);
   }
   d.box(x,9.15,-463,5.2,0.2,83,0x577873);
   for(const z of [-504,-483,-461,-439,-422]){
@@ -166,6 +181,18 @@ export function walkway(d:Details){
     d.box(x,5.4,z,4.4,0.6,1.5,0xa9aaa7);
     d.box(x,8.98,z,2.8,0.1,0.3,0xffebbd,0,'light');
   }
+  // Task C09: Glass & brushed-steel accessibility lift shaft landing on the exact bridge deck height (z=-455)
+  const lx = x + 3.65;
+  const lz = -455;
+  d.box(lx, 4.3, lz, 2.35, 8.6, 2.35, 0x3b5866, 0, 'glass');
+  for (const cx of [-1.15, 1.15]) {
+    for (const cz of [-1.15, 1.15]) {
+      d.box(lx + cx, 4.3, lz + cz, 0.14, 8.7, 0.14, steel);
+    }
+  }
+  d.box(lx, 8.75, lz, 2.65, 0.24, 2.65, ink);
+  // Connecting landing bridge slab joining lift shaft seamlessly to walkway deck at y=6.0m
+  d.box(x + 2.55, 5.82, lz, 1.6, 0.36, 2.2, 0x929899);
 }
 
 // Bay widths are integral per wall. Cross-street or internal POIs never create free-floating props.
@@ -356,7 +383,12 @@ function bladeSigns(root:T.Group, bays:Bay[],d:Details,lights:T.MeshStandardMate
     const idx=(placed.length*7+1)%labels.length;placed.push(b);
     const mid=b.h+2.8+(idx%3)*.64;
     const at=(f:number,h:number,s=0):V=>[b.x+nx*f+nz*s,mid+h,b.z+nz*f-nx*s];
-    for(const h of [-1.34,1.34])d.bar(at(-.2,h),at(1.21,h),.095,ink);
+    // Task C02: Structural wall anchor plates + diagonal suspension braces tying projecting blade sign to host facade
+    for(const h of [-1.34,1.34]){
+      d.bar(at(-.2,h),at(1.21,h),.095,ink);
+      d.box(...at(0.02,h),0.26,0.26,0.08,steel,b.angle);
+    }
+    d.bar(at(-.1, 1.95), at(1.21, 1.34), .055, steel);
     d.box(...at(1.18,0),.24,3.68,1,ink,b.angle);
     for(const side of [-1,1]){
       const a=at(1.18+.46*side,-1.78,.125*side),q=at(1.18-.46*side,-1.78,.125*side);

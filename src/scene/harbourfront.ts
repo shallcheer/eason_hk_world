@@ -809,17 +809,46 @@ export function buildCentralHarbourfront(
       col.position.set(ex, 2.42, bl * 0.5 + 4.1);
       pier7.add(col);
     }
-    // Recessed architectural ticket/turnstile concourse interior (controlled warm glow, zero bloom blowout!)
+    // Recessed architectural ticket/turnstile concourse interior (Task E02: open passageways, ticket window & upper/lower deck split!)
     const lobbyBackMat = new THREE.MeshStandardMaterial({
-      color: 0x3b3329,
-      emissive: 0xdba052,
-      emissiveIntensity: 0.34,
-      roughness: 0.72,
+      color: 0x263236,
+      emissive: 0xc89a56,
+      emissiveIntensity: 0.28,
+      roughness: 0.65,
     });
     windowMaterials.push(lobbyBackMat);
     const lobbyBack = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 3.85), lobbyBackMat);
     lobbyBack.position.set(0, 2.22, bl * 0.5 + 0.08);
     pier7.add(lobbyBack);
+    // Open upper/lower concourse portals flanking the central ticket office (replaces solid brown wall feel)
+    const portalVoidMat = new THREE.MeshStandardMaterial({ color: 0x0f181c, roughness: 0.85 });
+    for (const px of [-3.8, 3.8]) {
+      const openArch = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.1, 0.24), portalVoidMat);
+      openArch.position.set(px, 1.75, bl * 0.5 + 0.12);
+      pier7.add(openArch);
+      const archFrame = new THREE.Mesh(new THREE.BoxGeometry(3.46, 0.18, 0.32), heritageGreenTrimMat);
+      archFrame.position.set(px, 3.35, bl * 0.5 + 0.16);
+      pier7.add(archFrame);
+    }
+    // Central Heritage Ticket Booth & Upper/Lower Deck Directional Plaques (Task E02)
+    const ticketBooth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.55, 1.1), heritageGreenTrimMat);
+    ticketBooth.position.set(0, 1.48, bl * 0.5 + 0.48);
+    pier7.add(ticketBooth);
+    const ticketGlass = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 0.08), canopyGlassMat);
+    ticketGlass.position.set(0, 1.85, bl * 0.5 + 1.05);
+    pier7.add(ticketGlass);
+    const deckSplitTex = createBilingualFasciaTexture(
+      '← 下層候船室 LOWER DECK   |   上層登船梯級 UPPER DECK →',
+      'TICKETS & OCTOPUS GATES · TO TSIM SHA TSUI',
+      '關閘可由此返回民光街 · RETURN TO MAN KWONG ST',
+      '#133d32',
+      '#e5c47b',
+      '#fff9eb',
+      false
+    );
+    const deckSplitSign = makeSignboard(10.6, 1.05, deckSplitTex, darkBronzeMat);
+    deckSplitSign.position.set(0, 3.85, bl * 0.5 + 0.34);
+    pier7.add(deckSplitSign);
     // Warm architectural ceiling strip lights under the entrance canopy + dark bronze glass door mullions
     const canopyStrip = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.08, 0.22), warmGlowMat);
     canopyStrip.position.set(0, 4.44, bl * 0.5 + 2.2);
@@ -829,13 +858,17 @@ export function buildCentralHarbourfront(
       mullion.position.set(mx, 2.22, bl * 0.5 + 0.14);
       pier7.add(mullion);
     }
-    // Classic green-and-silver Star Ferry turnstile gates across the concourse entrance
-    for (let tx = -4.2; tx <= 4.2; tx += 1.4) {
+    // Classic green-and-silver Star Ferry Octopus turnstile gates across both concourse portals
+    for (let tx = -4.8; tx <= 4.8; tx += 1.2) {
+      if (Math.abs(tx) < 1.1) continue; // leave central ticket booth window unobstructed
       const gate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.05, 0.72), heritageGreenTrimMat);
-      gate.position.set(tx, 0.74, bl * 0.5 + 0.52);
+      gate.position.set(tx, 0.74, bl * 0.5 + 1.15);
       pier7.add(gate);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.06), stainlessMat);
-      bar.position.set(tx + 0.36, 0.92, bl * 0.5 + 0.52);
+      const readerPad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.18), hazardYellowMat);
+      readerPad.position.set(tx, 1.28, bl * 0.5 + 1.38);
+      pier7.add(readerPad);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.055, 0.055), stainlessMat);
+      bar.position.set(tx + 0.34, 0.92, bl * 0.5 + 1.15);
       pier7.add(bar);
     }
 
@@ -1005,35 +1038,80 @@ export function buildCentralHarbourfront(
     });
     windowMaterials.push(cabinGlassMat);
 
-    // Double-ended lower green steel hull with tapered bow & stern
-    const lowerMid = new THREE.Mesh(new THREE.BoxGeometry(7.8, 2.2, 21.0), hullGreenMat);
-    lowerMid.position.y = 0.9;
-    ferry.add(lowerMid);
-    for (const end of [-1, 1]) {
-      const prow = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 3.85, 2.2, 6), hullGreenMat);
-      prow.scale.set(1.0, 1.0, 1.45);
-      prow.position.set(0, 0.9, end * 12.6);
-      ferry.add(prow);
-    }
-    // Lower deck rub-rail & recessed open boarding deck
-    const lowerRub = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.28, 23.0), rubberFenderMat);
-    lowerRub.position.y = 1.95;
-    ferry.add(lowerRub);
+    // Task E03: Sculpted smooth double-ended Star Ferry steel hull with curved bow/stern, waterline boot-top & tyre fenders
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(0, -15.6);
+    hullShape.bezierCurveTo(2.9, -14.2, 4.0, -10.4, 4.0, -6.0);
+    hullShape.lineTo(4.0, 6.0);
+    hullShape.bezierCurveTo(4.0, 10.4, 2.9, 14.2, 0, 15.6);
+    hullShape.bezierCurveTo(-2.9, 14.2, -4.0, 10.4, -4.0, 6.0);
+    hullShape.lineTo(-4.0, -6.0);
+    hullShape.bezierCurveTo(-4.0, -10.4, -2.9, -14.2, 0, -15.6);
+    const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+      depth: 2.15,
+      bevelEnabled: true,
+      bevelThickness: 0.18,
+      bevelSize: 0.12,
+      bevelSegments: 2,
+      curveSegments: 16,
+    });
+    hullGeo.rotateX(Math.PI / 2);
+    const hullMesh = new THREE.Mesh(hullGeo, hullGreenMat);
+    hullMesh.position.y = 2.02;
+    ferry.add(hullMesh);
 
-    // Lower deck warm passenger cabin
-    const lowerCabin = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 19.5), cabinGlassMat);
-    lowerCabin.position.y = 3.05;
-    ferry.add(lowerCabin);
-    // Lower deck white stanchions
-    for (const sx of [-3.65, 3.65]) {
-      for (let z = -9.5; z <= 9.5; z += 3.16) {
-        const st = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.18), hullWhiteMat);
-        st.position.set(sx, 3.1, z);
-        ferry.add(st);
+    // Anti-fouling crimson-oxide waterline draft stripe (shows load draft clearly at harbour level)
+    const waterlineMat = new THREE.MeshStandardMaterial({ color: 0x6b1d1b, roughness: 0.65 });
+    const draftGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 0.45, bevelEnabled: false, curveSegments: 16 });
+    draftGeo.rotateX(Math.PI / 2);
+    const draftMesh = new THREE.Mesh(draftGeo, waterlineMat);
+    draftMesh.scale.set(1.008, 1, 1.004);
+    draftMesh.position.y = 0.52;
+    ferry.add(draftMesh);
+
+    // Lower deck heavy rubber rub-rail & hung side tyre fenders along hull flanks
+    const rubGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 0.24, bevelEnabled: false, curveSegments: 16 });
+    rubGeo.rotateX(Math.PI / 2);
+    const lowerRub = new THREE.Mesh(rubGeo, rubberFenderMat);
+    lowerRub.scale.set(1.04, 1, 1.015);
+    lowerRub.position.y = 2.12;
+    ferry.add(lowerRub);
+    for (const sx of [-4.08, 4.08]) {
+      for (const tz of [-8.5, -3.2, 3.2, 8.5]) {
+        const tyre = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.13, 8, 14), rubberFenderMat);
+        tyre.rotation.y = Math.PI / 2;
+        tyre.position.set(sx, 1.28, tz);
+        ferry.add(tyre);
       }
     }
 
-    // Iconic ivory-white Upper Deck body & teak rub-rail
+    // Lower deck warm passenger cabin with subdivided mullions & visible reversible timber benches
+    const lowerCabin = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 19.5), cabinGlassMat);
+    lowerCabin.position.y = 3.05;
+    ferry.add(lowerCabin);
+    // Lower deck white stanchions + subdivided window mullions + mounted red/white lifebuoys
+    for (const sx of [-3.65, 3.65]) {
+      for (let z = -9.5; z <= 9.5; z += 2.38) {
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 0.16), hullWhiteMat);
+        st.position.set(sx, 3.1, z);
+        ferry.add(st);
+      }
+      // Classic Star Ferry reversible bench rows glimpsed along outer deck apron
+      for (let bz = -6.5; bz <= 6.5; bz += 2.6) {
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 1.35), benchTimberMat);
+        bench.position.set(sx * 0.9, 2.42, bz);
+        ferry.add(bench);
+      }
+      // Lifebuoy mounted on upper deck waist railing
+      for (const lz of [-7.5, 7.5]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.07, 8, 16), lifebuoyRedMat);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.set(sx * 1.07, 5.15, lz);
+        ferry.add(ring);
+      }
+    }
+
+    // Iconic ivory-white Upper Deck body & subdivided panoramic upper cabin windows
     const upperFloor = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.32, 24.4), hullWhiteMat);
     upperFloor.position.y = 4.25;
     ferry.add(upperFloor);
@@ -1043,6 +1121,13 @@ export function buildCentralHarbourfront(
     const upperCabin = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.65, 20.4), cabinGlassMat);
     upperCabin.position.y = 6.2;
     ferry.add(upperCabin);
+    for (const sx of [-3.64, 3.64]) {
+      for (let wz = -9.6; wz <= 9.6; wz += 1.92) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.66, 0.12), hullWhiteMat);
+        mullion.position.set(sx, 6.2, wz);
+        ferry.add(mullion);
+      }
+    }
     const upperRoof = new THREE.Mesh(new THREE.BoxGeometry(8.1, 0.34, 24.6), hullWhiteMat);
     upperRoof.position.y = 7.18;
     ferry.add(upperRoof);
@@ -1239,10 +1324,21 @@ export function buildCentralHarbourfront(
     museumRoof.position.set(0, 11.82, 0);
     pier8.add(museumRoof);
 
-    // Panoramic glass gallery corner & Museum Café 8 terrace canopy
-    const cafeCanopy = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.28, 4.0), charcoalSteelMat);
-    cafeCanopy.position.set(0, 4.7, ml * 0.5 + 1.9);
+    // Task E04: Distinct Maritime Museum glazed foyer vestibule clearly separated from side arcade
+    const cafeCanopy = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.3, 4.4), charcoalSteelMat);
+    cafeCanopy.position.set(0, 4.75, ml * 0.5 + 2.1);
     pier8.add(cafeCanopy);
+    const foyerGlass = new THREE.Mesh(new THREE.BoxGeometry(11.4, 4.3, 2.2), canopyGlassMat);
+    foyerGlass.position.set(0, 2.35, ml * 0.5 + 1.0);
+    pier8.add(foyerGlass);
+    for (const fx of [-5.8, -2.0, 2.0, 5.8]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 4.55, 10), stainlessMat);
+      col.position.set(fx, 2.48, ml * 0.5 + 4.0);
+      pier8.add(col);
+    }
+    const foyerStrip = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.08, 0.25), warmGlowMat);
+    foyerStrip.position.set(0, 4.55, ml * 0.5 + 2.4);
+    pier8.add(foyerStrip);
 
     const museumSignTex = createBilingualFasciaTexture(
       '香港海事博物館  ·  中環八號碼頭',
@@ -1276,42 +1372,63 @@ export function buildCentralHarbourfront(
     lampLights.push(pier8Light);
   }
 
-  // ---- 6. JOCKEY CLUB ANCHOR PLAZA (SEAWISE GIANT 36-TONNE GIANT SHIP ANCHOR!) ----
+  // ---- 6. JOCKEY CLUB ANCHOR PLAZA (Task E04: Sculpted Seawise Giant 36-tonne anchor, flukes, chain links & standalone plinth!) ----
   {
     const anchorPlaza = new THREE.Group();
+    // Standalone plaza position well clear of waterfront railing
     anchorPlaza.position.set(308.5, 0.04, -432.5);
     anchorPlaza.rotation.y = 0.34;
     group.add(anchorPlaza);
 
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 0.55, 24), graniteCopingMat);
-    pedestal.position.y = 0.28;
+    const pedestalOuter = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 0.36, 28), graniteCopingMat);
+    pedestalOuter.position.y = 0.18;
+    anchorPlaza.add(pedestalOuter);
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.1, 0.58, 24), seawallConcreteMat);
+    pedestal.position.y = 0.52;
     anchorPlaza.add(pedestal);
+    // Low bronze museum perimeter rail around plinth
+    const plinthRail = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.035, 8, 32), darkBronzeMat);
+    plinthRail.rotation.x = Math.PI / 2;
+    plinthRail.position.y = 0.92;
+    anchorPlaza.add(plinthRail);
 
-    const anchorMat = new THREE.MeshStandardMaterial({ color: 0x3b2c26, roughness: 0.62, metalness: 0.58 });
-    const shank = new THREE.Mesh(new THREE.BoxGeometry(0.52, 5.8, 0.42), anchorMat);
-    shank.position.set(0, 3.35, 0);
+    const anchorMat = new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.58, metalness: 0.64 });
+    const shank = new THREE.Mesh(new THREE.BoxGeometry(0.56, 6.0, 0.46), anchorMat);
+    shank.position.set(0, 3.65, 0);
     shank.rotation.z = -0.14;
     anchorPlaza.add(shank);
 
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.72, 0.56), anchorMat);
-    crown.position.set(0.35, 1.05, 0);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.84, 0.68), anchorMat);
+    crown.position.set(0.38, 1.32, 0);
     crown.rotation.z = -0.14;
     anchorPlaza.add(crown);
 
+    // Sculpted tapered Hall-type anchor flukes + pointed bill tips
     for (const side of [-1, 1]) {
-      const fluke = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.35, 0.46), anchorMat);
-      fluke.position.set(0.35 + side * 1.85, 1.85, 0);
-      fluke.rotation.z = side * 0.42 - 0.14;
+      const fluke = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.85, 4), anchorMat);
+      fluke.scale.set(0.82, 1.0, 0.56);
+      fluke.position.set(0.38 + side * 1.95, 2.28, 0);
+      fluke.rotation.z = side * 0.38 - 0.14;
+      fluke.rotation.y = Math.PI / 4;
       anchorPlaza.add(fluke);
     }
-    const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.14, 10, 20), anchorMat);
-    shackle.position.set(-0.42, 6.25, 0);
+    const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.15, 10, 22), anchorMat);
+    shackle.position.set(-0.44, 6.62, 0);
     anchorPlaza.add(shackle);
 
-    addCollider(308.5, -432.5, 6.4, 6.4, 0.34);
+    // Heavy forged stud-link anchor chain draping down onto the granite pedestal
+    for (let c = 0; c < 11; c++) {
+      const link = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.068, 8, 14), anchorMat);
+      link.position.set(-0.55 - c * 0.18, Math.max(0.86, 5.95 - c * 0.62), 0.28 + Math.sin(c * 0.7) * 0.25);
+      link.rotation.y = c % 2 === 0 ? 0.3 : Math.PI / 2 + 0.3;
+      link.rotation.x = 0.25;
+      anchorPlaza.add(link);
+    }
+
+    addCollider(308.5, -432.5, 6.8, 6.8, 0.34);
   }
 
-  // ---- 7. WALKABLE CENTRAL PUBLIC PIERS 9 & 10 (ICONIC WHITE CURVED GLASS-AND-STEEL CANOPIES!) ----
+  // ---- 7. WALKABLE CENTRAL PUBLIC PIERS 9 & 10 (Task E05: Pier 9 Six Landing Steps | Task E06: Distinct Pier 10 Canopy Rhythm) ----
   const buildPublicCanopyPier = (
     pierNum: '9' | '10',
     baseX: number,
@@ -1319,43 +1436,42 @@ export function buildCentralHarbourfront(
     yaw: number,
     length: number
   ) => {
+    const isPier10 = pierNum === '10';
     const pg = new THREE.Group();
     pg.position.set(baseX, 0.2, baseZ);
     pg.rotation.y = yaw; // Local +X runs seaward out over Victoria Harbour!
     group.add(pg);
 
-    // Central timber boardwalk inlay running straight out to the rounded pier head
-    const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(length - 4, 0.03, 9.4), pierTimberMat);
+    // Central timber boardwalk inlay (Pier 10 uses slightly wider dual-toned deck layout)
+    const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(length - 4, 0.03, isPier10 ? 10.6 : 9.4), pierTimberMat);
     boardwalk.position.set(length * 0.5, 0.02, 0);
     boardwalk.receiveShadow = true;
     pg.add(boardwalk);
 
-    // 12 Sculpted White Arched Steel Portal Ribs + Translucent Curved Glass Canopy
-    const archCount = 12;
+    // Distinct architectural portal rhythm: Pier 9 = 12 slender white arches; Pier 10 = 9 wider double-chord ribs + teal skylight spine (Task E06)
+    const archCount = isPier10 ? 9 : 12;
     const ribGeos: THREE.BufferGeometry[] = [];
-    const spanZ = 13.6;
-    const eaveY = 4.65;
-    const crownY = 7.05;
+    const spanZ = isPier10 ? 14.4 : 13.6;
+    const eaveY = isPier10 ? 4.95 : 4.65;
+    const crownY = isPier10 ? 7.65 : 7.05;
     const segs = 12;
 
     const cosP = Math.cos(yaw), sinP = Math.sin(yaw);
     for (let i = 0; i < archCount; i++) {
       const lx = 4.5 + (i / (archCount - 1)) * (length - 10.5);
-      // Slender twin white steel columns on both sides + solid column colliders
       for (const sz of [-1, 1]) {
         const colZ = sz * (spanZ * 0.5);
-        const col = new THREE.CylinderGeometry(0.14, 0.18, eaveY, 8);
+        const col = new THREE.CylinderGeometry(isPier10 ? 0.17 : 0.14, isPier10 ? 0.22 : 0.18, eaveY, 8);
         col.translate(lx, eaveY * 0.5, colZ);
         ribGeos.push(col);
         addCollider(
           baseX + cosP * lx + sinP * colZ,
           baseZ - sinP * lx + cosP * colZ,
-          0.42,
-          0.42,
+          0.46,
+          0.46,
           yaw
         );
       }
-      // Graceful curved arch rib across Z
       for (let s = 0; s < segs; s++) {
         const t0 = s / segs;
         const t1 = (s + 1) / segs;
@@ -1365,14 +1481,14 @@ export function buildCentralHarbourfront(
         const y1 = eaveY + Math.sin(t1 * Math.PI) * (crownY - eaveY);
         const dz = z1 - z0, dy = y1 - y0;
         const segLen = Math.hypot(dz, dy);
-        const beam = new THREE.BoxGeometry(0.24, 0.22, segLen + 0.05);
+        const beam = new THREE.BoxGeometry(isPier10 ? 0.34 : 0.24, isPier10 ? 0.28 : 0.22, segLen + 0.05);
         beam.rotateX(-Math.atan2(dy, dz));
         beam.translate(lx, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
         ribGeos.push(beam);
       }
     }
-    // Longitudinal white steel purlins linking all arches
-    for (const frac of [0.15, 0.35, 0.5, 0.65, 0.85]) {
+    const purlinFracs = isPier10 ? [0.12, 0.32, 0.44, 0.56, 0.68, 0.88] : [0.15, 0.35, 0.5, 0.65, 0.85];
+    for (const frac of purlinFracs) {
       const pz = (frac - 0.5) * spanZ;
       const py = eaveY + Math.sin(frac * Math.PI) * (crownY - eaveY);
       const purlin = new THREE.BoxGeometry(length - 9.5, 0.14, 0.14);
@@ -1387,7 +1503,15 @@ export function buildCentralHarbourfront(
       pg.add(ribMesh);
     }
 
-    // Perfectly symmetrical parametric curved glass canopy draped cleanly over EVERY white steel arch rib!
+    if (isPier10) {
+      // Pier 10 signature twin teal architectural fascia beams along eaves & seaward observation overhang
+      for (const sz of [-1, 1]) {
+        const fascia = new THREE.Mesh(new THREE.BoxGeometry(length - 8.5, 0.36, 0.22), heritageGreenTrimMat);
+        fascia.position.set(length * 0.5 - 0.4, eaveY - 0.04, sz * (spanZ * 0.5 + 0.14));
+        pg.add(fascia);
+      }
+    }
+
     const cPos: number[] = [];
     const cUv: number[] = [];
     const x0 = 4.3;
@@ -1413,32 +1537,90 @@ export function buildCentralHarbourfront(
     const canopyMesh = new THREE.Mesh(canopyGeo, canopyGlassMat);
     pg.add(canopyMesh);
 
-    // Warm architectural LED uplight strips running under the white arches (iconic HK night look!)
     for (const sz of [-1, 1]) {
       const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(length - 10, 0.09, 0.14), warmGlowMat);
       ledStrip.position.set(length * 0.5 - 0.7, eaveY - 0.12, sz * (spanZ * 0.48));
       pg.add(ledStrip);
     }
 
-    // Stainless-steel & glass perimeter railings along both pier edges + curved pier head
+    // Task E05: Six numbered public landing steps along Pier 9 (and open berthing bays on Pier 10) — NEVER sealed shut by railings!
+    const landingCenters = [15.5, 34.5, 53.5]; // 3 on west (-Z), 3 on east (+Z) = 6 numbered landing steps!
+    const landingHalfW = 2.6;
     const railGeos: THREE.BufferGeometry[] = [];
     for (const sz of [-1, 1]) {
-      for (const ry of [0.35, 0.68, 1.05]) {
-        const bar = new THREE.BoxGeometry(length - 2.5, 0.045, 0.045);
-        bar.translate(length * 0.5, ry, sz * 8.6);
-        railGeos.push(bar);
+      // Build segmented railing leaving genuine 5.2m walkable openings at each landing step
+      const segments: [number, number][] = [
+        [2.0, landingCenters[0] - landingHalfW],
+        [landingCenters[0] + landingHalfW, landingCenters[1] - landingHalfW],
+        [landingCenters[1] + landingHalfW, landingCenters[2] - landingHalfW],
+        [landingCenters[2] + landingHalfW, length - 2.0],
+      ];
+      for (const [sa, sb] of segments) {
+        const segLen = sb - sa;
+        if (segLen < 0.4) continue;
+        const midX = (sa + sb) * 0.5;
+        for (const ry of [0.35, 0.68, 1.05]) {
+          const bar = new THREE.BoxGeometry(segLen, 0.045, 0.045);
+          bar.translate(midX, ry, sz * 8.6);
+          railGeos.push(bar);
+        }
+        const steps = Math.max(2, Math.ceil(segLen / 3.0));
+        for (let j = 0; j <= steps; j++) {
+          const rx = sa + (j / steps) * segLen;
+          const post = new THREE.BoxGeometry(0.06, 1.08, 0.06);
+          post.translate(rx, 0.54, sz * 8.6);
+          railGeos.push(post);
+        }
+        // Continuous perimeter edge collider along closed railing runs (Task E06)
+        addCollider(
+          baseX + cosP * midX + sinP * (sz * 8.65),
+          baseZ - sinP * midX + cosP * (sz * 8.65),
+          segLen,
+          0.24,
+          yaw
+        );
       }
-      for (let rx = 2; rx <= length - 2; rx += 3.2) {
-        const post = new THREE.BoxGeometry(0.06, 1.08, 0.06);
-        post.translate(rx, 0.54, sz * 8.6);
-        railGeos.push(post);
-      }
+
+      // Build the 3 recessed public landing stair bays on this side (total 6 per pier)
+      landingCenters.forEach((lx, idx) => {
+        const stepNo = sz < 0 ? idx + 1 : idx + 4;
+        // Yellow tactile & tidal hazard coping stripe at landing opening
+        const edgeWarn = new THREE.Mesh(new THREE.BoxGeometry(landingHalfW * 2, 0.04, 0.34), hazardYellowMat);
+        edgeWarn.position.set(lx, 0.03, sz * 8.55);
+        pg.add(edgeWarn);
+        // Descending marine concrete landing treads + lower tidal platform
+        for (let st = 0; st < 4; st++) {
+          const tread = new THREE.Mesh(new THREE.BoxGeometry(landingHalfW * 1.82, 0.24, 0.44), seawallConcreteMat);
+          tread.position.set(lx, -0.14 - st * 0.26, sz * (8.95 + st * 0.34));
+          pg.add(tread);
+        }
+        // Stainless descent handrails flanking the opening
+        for (const ex of [-landingHalfW + 0.12, landingHalfW - 0.12]) {
+          const handPost = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 0.06), stainlessMat);
+          handPost.position.set(lx + ex, 0.52, sz * 8.8);
+          pg.add(handPost);
+        }
+        // Numbered Landing Step Sign Plaque (e.g. "1號登岸梯級 LANDING STEP 1")
+        const stepTex = createBilingualFasciaTexture(
+          `${stepNo}號登岸梯級`,
+          `LANDING STEP ${stepNo} · PIER ${pierNum}`,
+          '公眾靠泊上落處 · PUBLIC BERTH',
+          isPier10 ? '#14444a' : '#142a3a',
+          '#f2d388',
+          '#ffffff',
+          false
+        );
+        const stepSign = makeSignboard(2.1, 0.62, stepTex, stainlessMat);
+        stepSign.position.set(lx, 1.55, sz * 8.45);
+        stepSign.rotation.y = sz > 0 ? Math.PI : 0;
+        pg.add(stepSign);
+      });
     }
     const mergedPierRail = mergeGeometries(railGeos);
     if (mergedPierRail) pg.add(new THREE.Mesh(mergedPierRail, stainlessMat));
 
     // Built-in timber benches facing Victoria Harbour along the pier sides + solid bench colliders
-    for (const bx of [18, 38, 56]) {
+    for (const bx of [24.5, 44.0, 60.5]) {
       for (const sz of [-1, 1]) {
         const bLocalZ = sz * 6.9;
         const seat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.1, 0.62), benchTimberMat);
@@ -1464,15 +1646,15 @@ export function buildCentralHarbourfront(
     const pierSignTex = createBilingualFasciaTexture(
       `中環${pierNum === '9' ? '九' : '十'}號碼頭`,
       `CENTRAL PUBLIC PIER NO. ${pierNum}`,
-      '公眾登岸梯級 · VICTORIA HARBOUR PUBLIC PIER',
-      '#142a3a',
+      isPier10 ? '1–6號公眾登岸梯級 · 東翼拱頂長廊' : '1–6號公眾登岸梯級 · 經典玻璃拱頂',
+      isPier10 ? '#113d42' : '#142a3a',
       '#e2eef7',
       '#ffffff',
       false
     );
     const portalSign = makeSignboard(8.6, 1.65, pierSignTex, stainlessMat);
     portalSign.rotation.y = -Math.PI / 2;
-    portalSign.position.set(4.3, 5.1, 0);
+    portalSign.position.set(4.3, isPier10 ? 5.45 : 5.1, 0);
     pg.add(portalSign);
 
     const pierBuoy = makeLifebuoyStation();
@@ -1540,16 +1722,27 @@ export function buildCentralHarbourfront(
     const landNz = -seaNz;
     const segYaw = Math.atan2(dx, dz);
 
-    // 1. Weathered marine concrete seawall facing Victoria Harbour + wet tidal waterline
-    const sw = new THREE.BoxGeometry(0.45, 3.85, len + 0.2);
+    // 1. Weathered marine concrete seawall facing Victoria Harbour + wet tidal waterline + Task E07 marine bollards & rubber fenders
+    const sw = new THREE.BoxGeometry(0.55, 4.15, len + 0.45);
     sw.rotateY(segYaw);
-    sw.translate(midX + seaNx * 0.12, -1.9, midZ + seaNz * 0.12);
+    sw.translate(midX + seaNx * 0.12, -2.02, midZ + seaNz * 0.12);
     seawallFaceGeos.push(sw);
 
-    const wb = new THREE.BoxGeometry(0.52, 0.65, len + 0.22);
+    const wb = new THREE.BoxGeometry(0.62, 0.72, len + 0.48);
     wb.rotateY(segYaw);
     wb.translate(midX + seaNx * 0.15, -0.64, midZ + seaNz * 0.15);
     wetBandGeos.push(wb);
+
+    if (len >= 7 && i % 2 === 0 && midX > -120 && midX < 400) {
+      const shoreFender = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.85, 1.85), rubberFenderMat);
+      shoreFender.rotation.y = segYaw;
+      shoreFender.position.set(midX + seaNx * 0.44, -0.35, midZ + seaNz * 0.44);
+      group.add(shoreFender);
+
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.48, 8), charcoalSteelMat);
+      bollard.position.set(midX + landNx * 0.32, 0.36, midZ + landNz * 0.32);
+      group.add(bollard);
+    }
 
     // 2. Beveled Granite Seawall Coping Curb (0.68m wide × 0.24m high)
     const cope = new THREE.BoxGeometry(0.68, 0.24, len + 0.15);

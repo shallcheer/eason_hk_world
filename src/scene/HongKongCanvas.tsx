@@ -1102,7 +1102,7 @@ export const HongKongCanvas: React.FC = () => {
         const lookDirY = -sinP;
         const lookDirZ = -Math.cos(smoothCamYaw) * cosP;
 
-        // Task O03 & O04: Director Virtual Camera Rig overrides when Director Mode is open & rig != follow
+        // Task O03, O04 & L04: Director / Cutscene Virtual Camera Rig with automatic wall-shortening & clean manual handback
         if (dirSt.directorOpen && (dirSt.rigMode !== 'follow' || replayFrame)) {
           const subjectX = replayFrame ? replayFrame.x : playerPos.x;
           const subjectY = replayFrame ? replayFrame.y : playerPos.y;
@@ -1124,11 +1124,20 @@ export const HongKongCanvas: React.FC = () => {
           if (dirSt.rigMode === 'pov') {
             camera.position.set(subjectX, subjectY + dirSt.eyelineHeight, subjectZ);
           } else {
-            camera.position.set(
-              subjectX + Math.sin(orbitRad) * rigDist + railX,
-              subjectY + dirSt.eyelineHeight + (dirSt.rigMode === 'telephoto_street' ? 0.6 : 0.15),
-              subjectZ + Math.cos(orbitRad) * rigDist + railZ
-            );
+            pivotVec.set(subjectX, subjectY + dirSt.eyelineHeight, subjectZ);
+            const desiredX = subjectX + Math.sin(orbitRad) * rigDist + railX;
+            const desiredY = subjectY + dirSt.eyelineHeight + (dirSt.rigMode === 'telephoto_street' ? 0.6 : 0.15);
+            const desiredZ = subjectZ + Math.cos(orbitRad) * rigDist + railZ;
+            camDirVec.set(desiredX - pivotVec.x, desiredY - pivotVec.y, desiredZ - pivotVec.z);
+            const rawLen = camDirVec.length();
+            if (rawLen > 0.05) {
+              camDirVec.divideScalar(rawLen);
+              // Task L04: Cutscene/director track automatically shortens on wall contact (zero building-interior clip!)
+              const safeCutDist = findSafeCameraDistance(pivotVec, camDirVec, rawLen);
+              camera.position.copy(pivotVec).addScaledVector(camDirVec, safeCutDist);
+            } else {
+              camera.position.set(desiredX, desiredY, desiredZ);
+            }
           }
           if (dirSt.lookTarget === 'clock_tower') {
             camera.lookAt(154, 16, -506);

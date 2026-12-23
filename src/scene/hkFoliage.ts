@@ -295,7 +295,7 @@ function buildBanyanTrunkGeometry(): THREE.BufferGeometry {
 
 export interface HKFoliageHandles {
   group: THREE.Group;
-  updateSeason: (dt: number, season: SeasonType) => void;
+  updateSeason: (dt: number, season: SeasonType, elapsed?: number) => void;
 }
 
 /**
@@ -341,6 +341,8 @@ export function buildHongKongFoliage(
     roughness: 0.88,
   });
 
+  let banyanCrownRef: THREE.InstancedMesh | null = null;
+  let palmCrownRef: THREE.InstancedMesh | null = null;
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
 
@@ -351,6 +353,7 @@ export function buildHongKongFoliage(
 
     const trunkInst = new THREE.InstancedMesh(trunkGeo, banyanBarkMat, banyanCoords.length);
     const crownInst = new THREE.InstancedMesh(crownGeo, banyanLeafMat, banyanCoords.length);
+    banyanCrownRef = crownInst;
     trunkInst.castShadow = true;
     trunkInst.receiveShadow = true;
     crownInst.castShadow = true;
@@ -396,6 +399,7 @@ export function buildHongKongFoliage(
     const palmCollarMat = new THREE.MeshStandardMaterial({ color: 0x3b6334, roughness: 0.68 });
     const palmCollarInst = new THREE.InstancedMesh(collarGeo, palmCollarMat, palmCoords.length);
     const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, palmLeafMat, palmCoords.length);
+    palmCrownRef = palmCrownInst;
     palmTrunkInst.castShadow = true;
     palmCrownInst.castShadow = true;
 
@@ -433,10 +437,19 @@ export function buildHongKongFoliage(
     winter: new THREE.Color('#cfded4'),
   };
 
-  const updateSeason = (dt: number, season: SeasonType) => {
+  const updateSeason = (dt: number, season: SeasonType, elapsed = 0) => {
     const target = seasonTints[season];
     banyanLeafMat.color.lerp(target, Math.min(1, dt * 2.5));
     palmLeafMat.color.lerp(target, Math.min(1, dt * 2.5));
+    // Task E11: Subtle harbour breeze sway on banyan & royal palm canopies (zero shadow flicker)
+    if (banyanCrownRef) {
+      banyanCrownRef.position.x = Math.sin(elapsed * 0.9) * 0.045;
+      banyanCrownRef.position.z = Math.cos(elapsed * 0.72) * 0.035;
+    }
+    if (palmCrownRef) {
+      palmCrownRef.position.x = Math.sin(elapsed * 1.35) * 0.08;
+      palmCrownRef.position.z = Math.cos(elapsed * 1.1) * 0.06;
+    }
   };
 
   return { group, updateSeason };

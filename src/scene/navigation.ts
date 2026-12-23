@@ -66,7 +66,7 @@ function buildWalkableRoadGraph(): NavNode[] {
     }
   }
 
-  // Bridge isolated harbourfront promenade segments cleanly to Pier 7/8/9/10 & Man Kwong St
+  // Bridge isolated harbourfront promenade segments cleanly to Pier 7/8/9/10, Man Kwong St & Open MTR Exits (Task G01/G02/G03)
   const harbourConnectors: [Pt2, Pt2][] = [
     [[83, -410], [83, -516]], // Man Kwong St Footbridge
     [[83, -516], [154, -506]], // Footbridge north landing -> Star Ferry Pier 7 entrance
@@ -74,6 +74,7 @@ function buildWalkableRoadGraph(): NavNode[] {
     [[238, -479], [319, -418]], // Pier 8 -> Pier 9 Canopy entrance
     [[319, -418], [380, -345]], // Pier 9 -> Pier 10
     [[238, -479], [267, -264]], // Promenade -> Observation Wheel Plaza
+    [[-129.9, -57.1], [-56.4, -214.0]], // Central Station Exit A <-> Hong Kong Station Exit D underground interchange
   ];
   for (const [p0, p1] of harbourConnectors) {
     addUndirectedEdge(getOrAddNode(p0[0], p0[1]), getOrAddNode(p1[0], p1[1]));
@@ -81,6 +82,26 @@ function buildWalkableRoadGraph(): NavNode[] {
 
   cachedGraph = nodes;
   return nodes;
+}
+
+/** Task G01: Closed / under-maintenance MTR exit coordinates excluded from walkable routing */
+export const CLOSED_MTR_EXITS: { id: string; label: string; xz: Pt2; alternate: Pt2; altLabel: string }[] = [
+  {
+    id: 'central_exit_e',
+    label: '中環站 E 出口（遮打大廈夜間維修封閉）',
+    xz: [-94.5, 42.5],
+    alternate: [-145.6, 41.8],
+    altLabel: '請改行中環站 G 出口（置地廣場）',
+  },
+];
+
+export function resolveOpenDestination(tx: number, tz: number): { xz: Pt2; reroutedFrom?: string } {
+  for (const ex of CLOSED_MTR_EXITS) {
+    if (Math.hypot(tx - ex.xz[0], tz - ex.xz[1]) < 9.0) {
+      return { xz: ex.alternate, reroutedFrom: `${ex.label} → ${ex.altLabel}` };
+    }
+  }
+  return { xz: [tx, tz] };
 }
 
 function findNearestNode(nodes: NavNode[], x: number, z: number): number {
@@ -105,12 +126,14 @@ export function computeWalkingRoute(
   tx: number,
   tz: number
 ): Pt2[] {
+  const safeTarget = resolveOpenDestination(tx, tz);
+  const [goalX, goalZ] = safeTarget.xz;
   const nodes = buildWalkableRoadGraph();
-  if (nodes.length === 0) return [[sx, sz], [tx, tz]];
+  if (nodes.length === 0) return [[sx, sz], [goalX, goalZ]];
 
   const startId = findNearestNode(nodes, sx, sz);
-  const goalId = findNearestNode(nodes, tx, tz);
-  if (startId === goalId) return [[sx, sz], [tx, tz]];
+  const goalId = findNearestNode(nodes, goalX, goalZ);
+  if (startId === goalId) return [[sx, sz], [goalX, goalZ]];
 
   const gScore = new Float64Array(nodes.length).fill(Infinity);
   const fScore = new Float64Array(nodes.length).fill(Infinity);

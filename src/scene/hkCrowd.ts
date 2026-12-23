@@ -165,6 +165,37 @@ export function buildCentralCrowd(count = 44): HKCrowdSystem {
     });
   }
 
+  // Task H04: Single Deterministic Scheduled Story NPC — Miss Chan (陳小姐)
+  // Appears at GPO (14:00–17:30), Statue Square (17:30–18:45), or Pier 7 Clock Tower (18:45–21:15). Zero duplicates!
+  const missChan = new THREE.Group();
+  const chanCoatMat = new THREE.MeshStandardMaterial({ color: 0x8f2d38, roughness: 0.65 }); // Warm burgundy trench coat
+  const chanScarfMat = new THREE.MeshStandardMaterial({ color: 0xf3e8d2, roughness: 0.78 });
+  const chanTorso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.66, 0.22), chanCoatMat);
+  chanTorso.position.y = 1.12;
+  const chanScarf = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.14, 10), chanScarfMat);
+  chanScarf.position.y = 1.48;
+  const chanHead = new THREE.Mesh(new THREE.SphereGeometry(0.132, 10, 10), skinMat);
+  chanHead.position.y = 1.63;
+  const chanHair = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+  chanHair.position.y = 1.65;
+  const chanSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.52, 10), pantsMat);
+  chanSkirt.position.y = 0.62;
+  const chanLegL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.12), pantsMat);
+  chanLegL.position.set(-0.08, 0.22, 0);
+  const chanLegR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.12), pantsMat);
+  chanLegR.position.set(0.08, 0.22, 0);
+  const chanEnvelope = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.02), chanScarfMat);
+  chanEnvelope.position.set(0.18, 1.05, 0.15);
+  chanEnvelope.rotation.z = -0.25;
+  const chanUmbrella = new THREE.Mesh(
+    new THREE.ConeGeometry(0.64, 0.24, 12, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+  );
+  chanUmbrella.position.set(0, 2.04, 0.04);
+  chanUmbrella.visible = false;
+  missChan.add(chanTorso, chanScarf, chanHead, chanHair, chanSkirt, chanLegL, chanLegR, chanEnvelope, chanUmbrella);
+  group.add(missChan);
+
   const update = (
     dt: number,
     elapsed: number,
@@ -246,6 +277,28 @@ export function buildCentralCrowd(count = 44): HKCrowdSystem {
       // Rain umbrella visibility (Task I07: stow umbrellas under footbridge / covered promenade)
       const underCanopy = Math.abs(wx - 36) < 4.5 && wz > -480 && wz < -150;
       a.umbrella.visible = isRaining && !underCanopy;
+    }
+
+    // Task H04: Schedule Miss Chan (陳小姐) deterministically by HK time-of-day (no duplicates across reload!)
+    let chanSpot: [number, number, number] | null = null;
+    if (h >= 14.0 && h < 17.5) {
+      chanSpot = [98.5, -423.5, 0.2]; // General Post Office forecourt
+    } else if (h >= 17.5 && h < 18.75) {
+      chanSpot = [102.0, 76.0, -0.4]; // Statue Square Christmas tree
+    } else if (h >= 18.75 && h < 21.25) {
+      chanSpot = [176.2, -504.4, -0.35]; // Central Pier 7 Clock Tower (Ten-Sided Ambush window)
+    }
+    missChan.visible = chanSpot !== null;
+    if (chanSpot) {
+      const [cx, cz, baseYaw] = chanSpot;
+      const cy = ground(cx, cz);
+      missChan.position.set(cx, cy, cz);
+      // Gently turn toward player if nearby (<9m), otherwise look toward harbour/clock tower
+      const dToPlayer = Math.hypot(playerX - cx, playerZ - cz);
+      const targetYaw = dToPlayer < 9.0 ? Math.atan2(playerX - cx, playerZ - cz) : baseYaw + Math.sin(elapsed * 0.45) * 0.14;
+      missChan.rotation.y = targetYaw;
+      chanEnvelope.visible = h < 18.75; // Holds postal letter before reaching Pier 7
+      chanUmbrella.visible = isRaining;
     }
   };
 

@@ -24,6 +24,7 @@ import {
   DirectorRigMode,
   formatTimecode24,
   lensMmToVerticalFov,
+  MV_30S_SIX_SHOTS,
   SafeFrameAspect,
   useDirectorStore,
   VirtualLensMm,
@@ -63,6 +64,9 @@ export const DirectorOverlay: React.FC = () => {
     safeFrame,
     showThirdsGrid,
     hideWorldHudInDirector,
+    silentScreening,
+    autoCut6Shot,
+    continuityChecklist,
     toggleDirector,
     startRecording,
     stopRecording,
@@ -85,17 +89,21 @@ export const DirectorOverlay: React.FC = () => {
     setSafeFrame,
     toggleThirdsGrid,
     toggleHideWorldHud,
+    toggleSilentScreening,
+    toggleAutoCut6Shot,
+    toggleContinuityItem,
+    jumpToMvShot,
     runDeterministic24fpsSampleExport,
   } = useDirectorStore();
 
   const { hourOfDay, settings, showToast } = useGameStore();
-  const [subTab, setSubTab] = useState<'camera' | 'blocking' | 'audio'>('camera');
+  const [subTab, setSubTab] = useState<'camera' | 'blocking' | 'audio' | 'mv6shot'>('mv6shot');
   const [markerInput, setMarkerInput] = useState('');
 
   const activeTake = takes.find((t) => t.id === activeTakeId) ?? takes[0];
   const maxFrame = Math.max(0, (activeTake?.frames.length ?? 1) - 1);
 
-  // Deterministic 24fps replay stepper (Task O02)
+  // Deterministic 24fps replay stepper (Task O02 & P02: auto-switches 6-shot lens/rig on shot boundaries!)
   useEffect(() => {
     if (!directorOpen || !isPlaying || isRecording) return;
     const id = window.setInterval(() => {
@@ -106,7 +114,17 @@ export const DirectorOverlay: React.FC = () => {
       const start = st.loopAB ? st.loopAB[0] : 0;
       const end = st.loopAB ? Math.min(max, st.loopAB[1]) : max;
       const next = st.playheadFrame + 1;
-      st.setPlayheadFrame(next > end ? start : next);
+      const targetFrame = next > end ? start : next;
+      st.setPlayheadFrame(targetFrame);
+      if (st.autoCut6Shot && tk?.id === 'take_mv30_6shot') {
+        const shot = MV_30S_SIX_SHOTS.find((s) => targetFrame >= s.startFrame && targetFrame < s.endFrame);
+        if (shot && (st.lensMm !== shot.lensMm || st.rigMode !== shot.rigMode || st.orbitAngleDeg !== shot.orbitAngleDeg)) {
+          st.setLensMm(shot.lensMm);
+          st.setRigMode(shot.rigMode);
+          st.setOrbitAngleDeg(shot.orbitAngleDeg);
+          st.setLookTarget(shot.lookTarget);
+        }
+      }
     }, 1000 / 24);
     return () => window.clearInterval(id);
   }, [directorOpen, isPlaying, isRecording]);
@@ -364,6 +382,9 @@ export const DirectorOverlay: React.FC = () => {
         {/* Row 3: Sub-tabs for Camera/Lenses (O03, O08), Blocking/Light (O04, O05), Audio Stems (O07) */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.08)', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', gap: 4 }}>
+            <button onClick={() => setSubTab('mv6shot')} style={subTab === 'mv6shot' ? activeSubTabBtn : ctrlBtn}>
+              <Film size={11} /> 30s六鏡試拍 (P01-P03)
+            </button>
             <button onClick={() => setSubTab('camera')} style={subTab === 'camera' ? activeSubTabBtn : ctrlBtn}>
               <Camera size={11} /> 機位與鏡頭 (O03/O08)
             </button>
@@ -374,6 +395,56 @@ export const DirectorOverlay: React.FC = () => {
               <Volume2 size={11} /> 48kHz 分軌 (O07)
             </button>
           </div>
+
+          {subTab === 'mv6shot' && (
+            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 7, marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {MV_30S_SIX_SHOTS.map((shot) => {
+                    const active =
+                      activeTake.id === 'take_mv30_6shot' &&
+                      playheadFrame >= shot.startFrame &&
+                      playheadFrame < shot.endFrame;
+                    return (
+                      <button
+                        key={shot.id}
+                        onClick={() => jumpToMvShot(shot.id)}
+                        style={active ? activeSubTabBtn : ctrlBtn}
+                        title={`${shot.lensMm}mm · ${shot.actingBeat}${shot.jCutNote ? ` · ${shot.jCutNote}` : ''}`}
+                      >
+                        {shot.id} {shot.title}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  <button onClick={toggleSilentScreening} style={silentScreening ? activeSubTabBtn : ctrlBtn}>
+                    {silentScreening ? '默片試映中（無配樂）' : 'P01 無音樂默片試映'}
+                  </button>
+                  <button onClick={toggleAutoCut6Shot} style={autoCut6Shot ? activeSubTabBtn : ctrlBtn}>
+                    {autoCut6Shot ? '6鏡自動切鏡：開' : '6鏡自動切鏡：關'}
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 10.5, color: '#cbd5e1' }}>
+                {continuityChecklist.map((c) => (
+                  <button
+                    key={c.id}
+                    onClick={() => toggleContinuityItem(c.id)}
+                    style={{
+                      ...ctrlBtn,
+                      fontSize: 10,
+                      padding: '2px 7px',
+                      borderColor: c.checked ? 'rgba(91,232,169,0.5)' : 'rgba(255,255,255,0.14)',
+                      color: c.checked ? '#6ee7b7' : '#94a3b8',
+                    }}
+                  >
+                    {c.checked ? '☑' : '☐'} {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {subTab === 'camera' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

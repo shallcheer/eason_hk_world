@@ -43,6 +43,97 @@ export interface AudioStemLevels {
   music: number;
 }
 
+export interface MvShotSpec {
+  id: string;
+  title: string;
+  startFrame: number;
+  endFrame: number;
+  lensMm: VirtualLensMm;
+  rigMode: DirectorRigMode;
+  orbitAngleDeg: number;
+  lookTarget: 'actor_self' | 'actor_partner' | 'clock_tower' | 'ifc_crown';
+  actingBeat: string;
+  jCutNote?: string;
+}
+
+export const MV_30S_SIX_SHOTS: MvShotSpec[] = [
+  {
+    id: 'SH-01',
+    title: '0–4s 碼頭遠景定方向',
+    startFrame: 0,
+    endFrame: 96,
+    lensMm: 24,
+    rigMode: 'fixed_tripod',
+    orbitAngleDeg: -38,
+    lookTarget: 'clock_tower',
+    actingBeat: '緩步走近七號碼頭，抬眼看鐘樓 19:27',
+  },
+  {
+    id: 'SH-02',
+    title: '4–8s 拍卡手部',
+    startFrame: 96,
+    endFrame: 192,
+    lensMm: 50,
+    rigMode: 'ots',
+    orbitAngleDeg: 28,
+    lookTarget: 'actor_self',
+    actingBeat: '手腕靠近八達通讀卡器，微頓半拍',
+    jCutNote: '拍卡「嘟」聲提前 12 幀 (03.5s) 切入',
+  },
+  {
+    id: 'SH-03',
+    title: '8–13s 手機草稿',
+    startFrame: 192,
+    endFrame: 312,
+    lensMm: 35,
+    rigMode: 'pov',
+    orbitAngleDeg: 0,
+    lookTarget: 'actor_self',
+    actingBeat: '猶豫打字「我到了」後逐字刪除，收起手機',
+  },
+  {
+    id: 'SH-04',
+    title: '13–19s 隔窗錯身',
+    startFrame: 312,
+    endFrame: 456,
+    lensMm: 85,
+    rigMode: 'telephoto_street',
+    orbitAngleDeg: 64,
+    lookTarget: 'actor_partner',
+    actingBeat: '兩人於碼頭長廊與人流間錯身，前景車身遮擋切點',
+    jCutNote: '電車/巴士過境遮擋作自然剪接點',
+  },
+  {
+    id: 'SH-05',
+    title: '19–25s 反打回頭',
+    startFrame: 456,
+    endFrame: 600,
+    lensMm: 50,
+    rigMode: 'ots',
+    orbitAngleDeg: -148,
+    lookTarget: 'actor_partner',
+    actingBeat: '停步回頭張望，想認出對方又怕打擾',
+  },
+  {
+    id: 'SH-06',
+    title: '25–30s 空座餘響',
+    startFrame: 600,
+    endFrame: 720,
+    lensMm: 35,
+    rigMode: 'dolly_rail',
+    orbitAngleDeg: -22,
+    lookTarget: 'clock_tower',
+    actingBeat: '留白海濱空長椅與維港浪聲，環境聲漸弱收尾',
+    jCutNote: '末尾保留 2 秒純維港環境聲與鐘樓餘韻',
+  },
+];
+
+export interface ContinuityCheckItem {
+  id: string;
+  label: string;
+  checked: boolean;
+}
+
 interface DirectorState {
   directorOpen: boolean;
   isRecording: boolean;
@@ -51,6 +142,11 @@ interface DirectorState {
   playheadFrame: number;
   activeTakeId: string | null;
   takes: DirectorTake[];
+
+  // Task P01-P03: First 30s 6-Shot MV Previz, Silent Screening & Continuity Checklist
+  silentScreening: boolean;
+  autoCut6Shot: boolean;
+  continuityChecklist: ContinuityCheckItem[];
 
   // Task O03: Virtual camera & lenses
   lensMm: VirtualLensMm;
@@ -105,6 +201,10 @@ interface DirectorState {
   setSafeFrame: (aspect: SafeFrameAspect) => void;
   toggleThirdsGrid: () => void;
   toggleHideWorldHud: () => void;
+  toggleSilentScreening: () => void;
+  toggleAutoCut6Shot: () => void;
+  toggleContinuityItem: (id: string) => void;
+  jumpToMvShot: (shotId: string) => void;
   runDeterministic24fpsSampleExport: () => { frames: number; estMb: number; edlText: string };
 }
 
@@ -184,6 +284,69 @@ function createSampleAmbushTake(): DirectorTake {
   };
 }
 
+/** Task P02: Full 30.0-second (720 frames @ 24fps) 6-Shot《十面埋伏》MV Previz Take with 2s handle metadata */
+function createMv30sSixShotTake(): DirectorTake {
+  const frames: RecordedKeyframe[] = [];
+  for (let i = 0; i <= 720; i++) {
+    const t = i / 24;
+    const p = i / 720;
+    // Smooth promenade walk from Man Kwong approach -> Pier 7 gate -> Clock Tower bench
+    const x = 148 + p * 32;
+    const z = -492 - Math.sin(p * Math.PI * 0.85) * 18;
+    const yaw =
+      i < 192
+        ? -0.35
+        : i < 312
+          ? -0.22
+          : i < 456
+            ? -0.45
+            : i < 600
+              ? 2.65 // Turn back!
+              : -0.38;
+    frames.push({
+      frame: i,
+      t,
+      x,
+      y: 0.2,
+      z,
+      yaw,
+      pitch: i >= 192 && i < 312 ? 0.24 : -0.04,
+      hourOfDay: 19.45 + (t / 3600),
+      weather: 'damp',
+      floorLayer: 'ground',
+      posture: i >= 640 ? 'sit' : 'stand',
+      eventTag:
+        i === 84
+          ? 'J-Cut: 拍卡聲提前切入'
+          : i === 96
+            ? 'SH-02 八達通拍卡手部'
+            : i === 192
+              ? 'SH-03 手機草稿逐字刪除'
+              : i === 312
+                ? 'SH-04 隔窗錯身'
+                : i === 456
+                  ? 'SH-05 反打回頭'
+                  : i === 600
+                    ? 'SH-06 空座餘響'
+                    : undefined,
+    });
+  }
+  return {
+    id: 'take_mv30_6shot',
+    sceneNo: 'SC-MV01',
+    shotNo: '6-SHOT',
+    takeNo: 'TK-01',
+    createdAt: '2026-12-20 19:27',
+    buildVersion: '0.2.6-hk',
+    weatherSeed: 20261224,
+    fps: 24,
+    frames,
+    beatMarkers: MV_30S_SIX_SHOTS.map((s) => ({ frame: s.startFrame, label: `${s.id} ${s.title}` })),
+    checksum: quickHash('take_mv30_6shot_720f'),
+  };
+}
+
+const MV_30S_TAKE = createMv30sSixShotTake();
 const SAMPLE_TAKE = createSampleAmbushTake();
 
 export const useDirectorStore = create<DirectorState>((set, get) => ({
@@ -192,8 +355,19 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
   isPlaying: false,
   loopAB: null,
   playheadFrame: 0,
-  activeTakeId: SAMPLE_TAKE.id,
-  takes: [SAMPLE_TAKE],
+  activeTakeId: MV_30S_TAKE.id,
+  takes: [MV_30S_TAKE, SAMPLE_TAKE],
+
+  silentScreening: false,
+  autoCut6Shot: true,
+  continuityChecklist: [
+    { id: 'eyeline', label: '正反打視線軸與 180° 方向一致', checked: true },
+    { id: 'traffic', label: '靠左行車方向與碼頭人流流向連貫', checked: true },
+    { id: 'balance', label: '八達通扣款後餘額前後鏡一致', checked: true },
+    { id: 'rain', label: '微濕反光路面與雨傘開合狀態連戲', checked: true },
+    { id: 'clock', label: '七號鐘樓指針與手機鎖屏時間同步 (19:27)', checked: true },
+    { id: 'props', label: '背包肩帶與持手機手勢無穿插跳變', checked: false },
+  ],
 
   lensMm: 35,
   rigMode: 'follow',
@@ -317,17 +491,54 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
   setSafeFrame: (safeFrame) => set({ safeFrame }),
   toggleThirdsGrid: () => set({ showThirdsGrid: !get().showThirdsGrid }),
   toggleHideWorldHud: () => set({ hideWorldHudInDirector: !get().hideWorldHudInDirector }),
+  toggleSilentScreening: () => {
+    const next = !get().silentScreening;
+    set({
+      silentScreening: next,
+      stems: next
+        ? { ...get().stems, music: 0, dialogue: 0 }
+        : { ...get().stems, music: 0.65, dialogue: 1 },
+    });
+  },
+  toggleAutoCut6Shot: () => set({ autoCut6Shot: !get().autoCut6Shot }),
+  toggleContinuityItem: (id) =>
+    set({
+      continuityChecklist: get().continuityChecklist.map((c) =>
+        c.id === id ? { ...c, checked: !c.checked } : c
+      ),
+    }),
+  jumpToMvShot: (shotId) => {
+    const shot = MV_30S_SIX_SHOTS.find((s) => s.id === shotId);
+    if (!shot) return;
+    set({
+      activeTakeId: MV_30S_TAKE.id,
+      playheadFrame: shot.startFrame,
+      lensMm: shot.lensMm,
+      rigMode: shot.rigMode,
+      orbitAngleDeg: shot.orbitAngleDeg,
+      lookTarget: shot.lookTarget,
+      loopAB: [shot.startFrame, shot.endFrame],
+      isPlaying: false,
+    });
+  },
 
   runDeterministic24fpsSampleExport: () => {
     const st = get();
     const take = st.takes.find((t) => t.id === st.activeTakeId) ?? st.takes[0];
-    const count = Math.max(24, take?.frames.length ?? 144);
+    const count = Math.max(24, take?.frames.length ?? 720);
     const estMb = Math.round(count * 0.42 * 10) / 10; // ~420KB per 1080p PNG proxy
     const edlLines = [
       `TITLE: EASON_HK_WORLD_${take.sceneNo}_${take.shotNo}_${take.takeNo}`,
-      `FCM: NON-DROP FRAME (24.000 FPS · 48KHZ AUDIO SLATE)`,
-      `001  ${take.id.slice(0, 8).toUpperCase()} V     C        00:00:00:00 ${formatTimecode24(count)} 00:00:00:00 ${formatTimecode24(count)}`,
-      `* LENS: ${st.lensMm}MM (VFOV ${lensMmToVerticalFov(st.lensMm)}DEG) | RIG: ${st.rigMode} | SAFE: ${st.safeFrame}`,
+      `FCM: NON-DROP FRAME (24.000 FPS · 48KHZ AUDIO SLATE · +48F HEAD/TAIL HANDLES)`,
+      ...(take.id === MV_30S_TAKE.id
+        ? MV_30S_SIX_SHOTS.map(
+            (s, i) =>
+              `00${i + 1}  ${s.id}     V     C        ${formatTimecode24(s.startFrame)} ${formatTimecode24(s.endFrame)} ${formatTimecode24(s.startFrame)} ${formatTimecode24(s.endFrame)}  * ${s.lensMm}MM ${s.rigMode} | ${s.actingBeat}${s.jCutNote ? ` | ${s.jCutNote}` : ''}`
+          )
+        : [
+            `001  ${take.id.slice(0, 8).toUpperCase()} V     C        00:00:00:00 ${formatTimecode24(count)} 00:00:00:00 ${formatTimecode24(count)}`,
+          ]),
+      `* LENS: ${st.lensMm}MM (VFOV ${lensMmToVerticalFov(st.lensMm)}DEG) | RIG: ${st.rigMode} | SAFE: ${st.safeFrame} | SILENT_SCREENING: ${st.silentScreening}`,
       `* STEMS (48KHZ): DLG=${st.stems.dialogue} AMB=${st.stems.ambience} FOL=${st.stems.foley} OCT=${st.stems.octopusBeep} MUS=${st.stems.music}`,
       `* CHECKSUM: ${take.checksum} | EST_DISK_1080P_PNG: ${estMb} MB`,
       ...take.beatMarkers.map((b) => `* MARKER ${formatTimecode24(b.frame)} - ${b.label}`),
