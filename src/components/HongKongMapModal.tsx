@@ -24,7 +24,85 @@ import {
   RealPOI,
 } from '../data/realCentralGIS';
 import { CENTRAL_CURATED_SPOTS, centralApproach, landPoly } from '../scene/centralWorld';
+import { computeWalkingRoute } from '../scene/navigation';
 import { t, UI_TEXT } from '../i18n/translations';
+import { projectWgs84ToRegionalSvg, RegionalZoomMode } from '../data/geoDatum';
+import {
+  buildBuildingSearchCorpus,
+  getReliableBuildingName,
+  getUnnamedBuildingAuditInfo,
+  matchesNormalizedQuery,
+  normalizeHKText,
+  UNNAMED_BUILDING_AUDIT_QUEUE,
+} from '../data/buildingAliases';
+
+// Simplified WGS84 regional landmass outlines (lon, lat) projected via unified geoDatum (Task A01 & A03)
+const KOWLOON_PENINSULA_WGS84: [number, number][] = [
+  [114.122, 22.365], [114.235, 22.365], [114.238, 22.305], [114.222, 22.295],
+  [114.205, 22.306], [114.191, 22.302], [114.184, 22.299], [114.173, 22.293],
+  [114.166, 22.295], [114.160, 22.302], [114.155, 22.313], [114.147, 22.322],
+  [114.132, 22.334], [114.120, 22.345],
+];
+const HK_ISLAND_WGS84: [number, number][] = [
+  [114.118, 22.282], [114.135, 22.288], [114.156, 22.287], [114.172, 22.283],
+  [114.187, 22.284], [114.202, 22.292], [114.224, 22.288], [114.242, 22.275],
+  [114.252, 22.250], [114.235, 22.222], [114.208, 22.212], [114.186, 22.222],
+  [114.160, 22.238], [114.135, 22.248], [114.122, 22.266],
+];
+const LANTAU_NORTH_WGS84: [number, number][] = [
+  [113.845, 22.262], [113.885, 22.288], [113.940, 22.293], [113.998, 22.312],
+  [114.045, 22.336], [114.055, 22.308], [114.028, 22.278], [113.995, 22.256],
+  [113.930, 22.225], [113.860, 22.216],
+];
+const CHEK_LAP_KOK_WGS84: [number, number][] = [
+  [113.888, 22.305], [113.922, 22.322], [113.944, 22.317], [113.940, 22.298],
+  [113.902, 22.295],
+];
+
+// Task A02: Shared WGS84-projected HK major highways, MTR/Airport Express lines & mountain contours
+const HK_MAJOR_ROADS_WGS84: [number, number][][] = [
+  // Connaught Rd / Gloucester Rd / Island Eastern Corridor
+  [[114.132, 22.286], [114.158, 22.285], [114.175, 22.280], [114.189, 22.283], [114.212, 22.290], [114.236, 22.278]],
+  // Nathan Road spine (TST -> Mong Kok)
+  [[114.172, 22.296], [114.171, 22.308], [114.169, 22.320], [114.167, 22.334]],
+  // North Lantau Highway (Airport -> Tsing Yi -> Kowloon)
+  [[113.922, 22.308], [113.965, 22.300], [114.025, 22.322], [114.075, 22.345], [114.115, 22.352]],
+];
+
+const HK_RAIL_LINES_WGS84: { color: string; pts: [number, number][] }[] = [
+  // Island Line (Blue)
+  { color: '#3b82f6', pts: [[114.128, 22.281], [114.158, 22.282], [114.165, 22.279], [114.185, 22.280], [114.205, 22.289], [114.228, 22.284]] },
+  // Tsuen Wan Line (Crimson)
+  { color: '#e11d48', pts: [[114.158, 22.282], [114.165, 22.279], [114.172, 22.297], [114.170, 22.313], [114.169, 22.319], [114.156, 22.336]] },
+  // Airport Express / Tung Chung Line (Teal)
+  { color: '#14b8a6', pts: [[114.158, 22.285], [114.161, 22.305], [114.107, 22.358], [114.036, 22.336], [113.941, 22.289], [113.936, 22.316]] },
+];
+
+const HK_MOUNTAINS_WGS84: { nameZh: string; nameEn: string; elev: string; lat: number; lon: number }[] = [
+  { nameZh: '扯旗山（太平山）', nameEn: 'Victoria Peak', elev: '552m', lat: 22.2759, lon: 114.1455 },
+  { nameZh: '獅子山', nameEn: 'Lion Rock', elev: '495m', lat: 22.3528, lon: 114.1872 },
+  { nameZh: '大東山', nameEn: 'Sunset Peak', elev: '869m', lat: 22.2564, lon: 113.9531 },
+];
+
+function wgs84PolylineToSvgPath(pts: [number, number][], mode: RegionalZoomMode): string {
+  return pts
+    .map(([lon, lat], idx) => {
+      const [x, y] = projectWgs84ToRegionalSvg(lat, lon, mode);
+      return `${idx === 0 ? 'M' : 'L'} ${x} ${y}`;
+    })
+    .join(' ');
+}
+
+function wgs84RingToSvgPath(ring: [number, number][], mode: RegionalZoomMode): string {
+  return (
+    ring
+      .map(([lon, lat], idx) => {
+        const [x, y] = projectWgs84ToRegionalSvg(lat, lon, mode);
+        return `${idx === 0 ? 'M' : 'L'} ${x} ${y}`;
+      })
+      .join(' ') + ' Z'
+  );
+}
 
 interface MapSelection {
   x: number;
@@ -85,6 +163,7 @@ export const HongKongMapModal: React.FC = () => {
 
   // Tab 2 state
   const [selectedDistrictId, setSelectedDistrictId] = useState<DistrictId>(currentDistrict);
+  const [regionalZoom, setRegionalZoom] = useState<RegionalZoomMode>('hk_full');
   const selectedDistrict = DISTRICTS[selectedDistrictId];
 
   // Precompute deduplicated street labels for crisp GIS rendering
@@ -106,27 +185,16 @@ export const HongKongMapModal: React.FC = () => {
     return Array.from(seen.values());
   }, [lang]);
 
-  // Search results across ALL curated spots, parks/wheel, piers, 340 real buildings, 195 real POIs & street names!
-  // Supports Traditional Chinese, Simplified Chinese & English keywords seamlessly.
+  // Search results across ALL curated spots, parks/wheel, piers, verified named buildings, POIs & street names!
+  // Supports merged Traditional Chinese, Simplified Chinese & English aliases (Task A04).
   const searchResults = useMemo(() => {
-    const norm = (s: string) =>
-      s
-        .toLowerCase()
-        .replace(/汇丰/g, '滙豐')
-        .replace(/匯豐/g, '滙豐')
-        .replace(/中环/g, '中環')
-        .replace(/兰桂坊/g, '蘭桂坊')
-        .replace(/摩天轮/g, '摩天輪')
-        .replace(/码头/g, '碼頭')
-        .replace(/毕打/g, '畢打')
-        .replace(/德辅/g, '德輔')
-        .replace(/遮打/g, '遮打')
-        .replace(/博物馆/g, '博物館');
-    const q = norm(searchText.trim());
+    const rawQuery = searchText.trim();
+    const q = normalizeHKText(rawQuery);
     if (!q) return [];
     const out: MapSelection[] = [];
     for (const spot of CENTRAL_CURATED_SPOTS) {
-      if (norm(`${spot.name['zh-HK']} ${spot.name['zh-CN']} ${spot.name.en}`).includes(q)) {
+      const corpus = normalizeHKText(`${spot.name['zh-HK']} ${spot.name['zh-CN']} ${spot.name.en}`);
+      if (matchesNormalizedQuery(corpus, rawQuery)) {
         out.push({
           x: spot.x,
           z: spot.z,
@@ -137,7 +205,8 @@ export const HongKongMapModal: React.FC = () => {
       }
     }
     for (const park of CENTRAL_PARKS) {
-      if (norm(`${park.zh} ${park.en}`).includes(q) && park.pts.length > 0) {
+      const corpus = normalizeHKText(`${park.zh} ${park.en}`);
+      if (matchesNormalizedQuery(corpus, rawQuery) && park.pts.length > 0) {
         const cx = park.pts.reduce((s, p) => s + p[0], 0) / park.pts.length;
         const cz = park.pts.reduce((s, p) => s + p[1], 0) / park.pts.length;
         out.push({
@@ -150,7 +219,7 @@ export const HongKongMapModal: React.FC = () => {
       }
     }
     for (const sl of streetLabels) {
-      if (norm(sl.label).includes(q)) {
+      if (matchesNormalizedQuery(normalizeHKText(sl.label), rawQuery)) {
         out.push({
           x: sl.x,
           z: sl.z,
@@ -162,12 +231,14 @@ export const HongKongMapModal: React.FC = () => {
       if (out.length >= 12) break;
     }
     for (const b of CENTRAL_BUILDINGS) {
-      if (!b.zh && !b.en) continue;
-      if (`${b.zh} ${b.en}`.toLowerCase().includes(q)) {
+      const verifiedName = getReliableBuildingName(b, lang);
+      if (!verifiedName) continue;
+      const corpus = buildBuildingSearchCorpus(b);
+      if (matchesNormalizedQuery(corpus, rawQuery)) {
         out.push({
           x: b.cx,
           z: b.cz,
-          title: lang === 'en' ? b.en || b.zh : b.zh || b.en,
+          title: verifiedName,
           subtitle: `${b.en && b.zh && b.en !== b.zh ? `${b.en} · ` : ''}${Math.round(b.h)}m`,
           badge: 'BUILDING',
         });
@@ -175,7 +246,8 @@ export const HongKongMapModal: React.FC = () => {
       if (out.length >= 18) break;
     }
     for (const p of CENTRAL_POIS) {
-      if (`${p.zh} ${p.en}`.toLowerCase().includes(q)) {
+      const corpus = normalizeHKText(`${p.zh} ${p.en}`);
+      if (matchesNormalizedQuery(corpus, rawQuery)) {
         out.push({
           x: p.x,
           z: p.z,
@@ -503,15 +575,22 @@ export const HongKongMapModal: React.FC = () => {
       }
     }
 
-    // 11. Active Waypoint Line & Selection Pin
+    // 11. Active Waypoint Street-Following A* Route & Selection Pin (Task A07)
     if (waypoint) {
       ctx.save();
-      ctx.setLineDash([8 / view.zoom, 6 / view.zoom]);
+      ctx.setLineDash([8 / view.zoom, 5 / view.zoom]);
       ctx.strokeStyle = '#f8d493';
-      ctx.lineWidth = 2.6 / view.zoom;
+      ctx.lineWidth = 3.0 / view.zoom;
       ctx.beginPath();
-      ctx.moveTo(playerPosition[0], playerPosition[2]);
-      ctx.lineTo(waypoint.x, waypoint.z);
+      if (waypoint.route && waypoint.route.length >= 2) {
+        ctx.moveTo(waypoint.route[0][0], waypoint.route[0][1]);
+        for (let i = 1; i < waypoint.route.length; i++) {
+          ctx.lineTo(waypoint.route[i][0], waypoint.route[i][1]);
+        }
+      } else {
+        ctx.moveTo(playerPosition[0], playerPosition[2]);
+        ctx.lineTo(waypoint.x, waypoint.z);
+      }
       ctx.stroke();
       ctx.restore();
 
@@ -650,13 +729,31 @@ export const HongKongMapModal: React.FC = () => {
       });
     } else if (hit.bld) {
       const b = hit.bld;
-      setSelection({
-        x: b.cx,
-        z: b.cz,
-        title: (lang === 'en' ? b.en || b.zh : b.zh || b.en) || (lang === 'en' ? 'Central Building' : '中環建築'),
-        subtitle: `${Math.round(b.h)}m · ${Math.round(b.area)}m²`,
-        badge: 'BUILDING',
-      });
+      const verifiedName = getReliableBuildingName(b, lang);
+      if (verifiedName) {
+        setSelection({
+          x: b.cx,
+          z: b.cz,
+          title: verifiedName,
+          subtitle: `${Math.round(b.h)}m · ${Math.round(b.area)}m²`,
+          badge: 'BUILDING',
+        });
+      } else {
+        // Task A04: No fabricated name; display verified street hint or OSM contour ID queued for audit
+        const audit = getUnnamedBuildingAuditInfo(b.id);
+        const streetHint = lang === 'en' ? audit?.nearestStreetEn || audit?.nearestStreetZh : audit?.nearestStreetZh || audit?.nearestStreetEn;
+        setSelection({
+          x: b.cx,
+          z: b.cz,
+          title: streetHint
+            ? lang === 'en'
+              ? `Near ${streetHint} (Unnamed)`
+              : `${streetHint}旁（待核名輪廓）`
+            : `OSM #${b.id}`,
+          subtitle: `OSM #${b.id} · ${Math.round(b.h)}m · ${Math.round(b.area)}m²`,
+          badge: lang === 'en' ? 'NAME AUDIT' : '待核名',
+        });
+      }
     } else {
       setSelection({
         x: Math.round(x * 10) / 10,
@@ -674,7 +771,17 @@ export const HongKongMapModal: React.FC = () => {
   };
 
   const pinSelectionAsGPS = (sel: MapSelection) => {
-    setWaypoint({ ...centralApproach(sel.x, sel.z), label: sel.title });
+    const dest = centralApproach(sel.x, sel.z);
+    const route = computeWalkingRoute(playerPosition[0], playerPosition[2], dest.x, dest.z);
+    const category =
+      sel.badge === 'MTR'
+        ? 'platform'
+        : sel.badge === 'CENTRAL SPOT' || sel.badge === 'LANDMARK'
+          ? 'photo'
+          : sel.badge === 'BUILDING'
+            ? 'entrance'
+            : 'street';
+    setWaypoint({ ...dest, label: sel.title, category, route });
   };
 
   const scaleMeters = view.zoom < 1.2 ? 100 : view.zoom < 2.5 ? 50 : 20;
@@ -903,8 +1010,8 @@ export const HongKongMapModal: React.FC = () => {
                 </div>
               )}
 
-              {/* Floating Hover Tooltip */}
-              {hovered && !dragging && (
+              {/* Floating Hover Tooltip (Task A04: zero fabricated fallback names) */}
+              {hovered && !dragging && (hovered.poi || (hovered.bld && getReliableBuildingName(hovered.bld, lang))) && (
                 <div
                   className="hk-glass-strong"
                   style={{
@@ -923,8 +1030,7 @@ export const HongKongMapModal: React.FC = () => {
                       ? lang === 'en'
                         ? hovered.poi.en || hovered.poi.zh
                         : hovered.poi.zh
-                      : (lang === 'en' ? hovered.bld?.en || hovered.bld?.zh : hovered.bld?.zh || hovered.bld?.en) ||
-                        '中環建築'}
+                      : getReliableBuildingName(hovered.bld!, lang)}
                   </div>
                   <div style={{ fontSize: 10.5, color: 'rgba(244,239,230,0.62)', marginTop: 2 }}>
                     {hovered.poi
@@ -1167,7 +1273,7 @@ export const HongKongMapModal: React.FC = () => {
             </div>
           </div>
         ) : (
-          /* ======================== TAB 2: HONEST HONG KONG REGIONAL PLAN ======================== */
+          /* ======================== TAB 2: WGS84-PROJECTED HONG KONG REGIONAL PLAN (Tasks A01 & A03) ======================== */
           <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
             <div
               style={{
@@ -1177,75 +1283,329 @@ export const HongKongMapModal: React.FC = () => {
                 overflow: 'hidden',
               }}
             >
+              {/* Regional Zoom Controls (Independent Airport Zoom + Harbour Core + Full HK) */}
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 14,
+                  left: 16,
+                  zIndex: 6,
+                  display: 'flex',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                }}
+              >
+                {(
+                  [
+                    { id: 'hk_full', label: lang === 'en' ? 'Full HK (6 Sites)' : '全港視圖（含赤鱲角）' },
+                    { id: 'harbour_core', label: lang === 'en' ? 'Harbour Core' : '維港核心放大' },
+                    { id: 'airport_focus', label: lang === 'en' ? 'Chek Lap Kok Zoom' : '赤鱲角獨立縮放' },
+                  ] as const
+                ).map((m) => {
+                  const active = regionalZoom === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => setRegionalZoom(m.id)}
+                      className="hk-glass-strong"
+                      style={{
+                        padding: '5px 11px',
+                        borderRadius: 999,
+                        fontSize: 11,
+                        cursor: 'pointer',
+                        color: active ? '#f8d493' : 'rgba(244,239,230,0.72)',
+                        borderColor: active ? 'rgba(217, 167, 96, 0.58)' : 'rgba(244,239,230,0.16)',
+                        background: active ? 'rgba(217, 167, 96, 0.2)' : 'rgba(8, 12, 20, 0.72)',
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <svg viewBox="0 0 1000 620" style={{ width: '100%', height: '100%', display: 'block' }}>
+                <defs>
+                  <linearGradient id="flightRouteGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.85" />
+                    <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.9" />
+                  </linearGradient>
+                </defs>
+
+                {/* Real WGS84-Projected Coastlines (Kowloon, HK Island, Lantau & Chek Lap Kok) */}
                 <path
-                  d="M 275 45 L 745 45 L 772 125 L 732 215 L 675 262 L 620 278 L 575 304 L 515 300 L 478 268 L 435 235 L 365 202 L 298 168 Z"
+                  d={wgs84RingToSvgPath(KOWLOON_PENINSULA_WGS84, regionalZoom)}
                   fill="#141e2b"
-                  stroke="rgba(217, 167, 96, 0.25)"
+                  stroke="rgba(217, 167, 96, 0.28)"
                   strokeWidth="1.4"
                 />
-                <text x="490" y="112" textAnchor="middle" fill="rgba(244,239,230,0.22)" fontSize="13" letterSpacing="8">
-                  九龍半島 · KOWLOON
-                </text>
                 <path
-                  d="M 358 386 C 392 345, 455 338, 522 342 C 580 345, 635 335, 692 356 C 728 370, 748 415, 725 464 C 698 518, 638 548, 572 536 C 512 526, 466 544, 415 516 C 365 488, 340 426, 358 386 Z"
+                  d={wgs84RingToSvgPath(HK_ISLAND_WGS84, regionalZoom)}
                   fill="#172330"
-                  stroke="rgba(217, 167, 96, 0.34)"
+                  stroke="rgba(217, 167, 96, 0.36)"
                   strokeWidth="1.6"
                 />
-                <text x="568" y="495" textAnchor="middle" fill="rgba(244,239,230,0.22)" fontSize="12" letterSpacing="7">
-                  香港島 · HONG KONG ISLAND
-                </text>
                 <path
-                  d="M 48 418 C 82 372, 162 355, 224 388 C 254 404, 266 446, 232 478 C 186 520, 102 528, 56 492 C 32 472, 30 442, 48 418 Z"
+                  d={wgs84RingToSvgPath(LANTAU_NORTH_WGS84, regionalZoom)}
                   fill="#121b26"
-                  stroke="rgba(96, 165, 250, 0.24)"
+                  stroke="rgba(96, 165, 250, 0.28)"
                   strokeWidth="1.3"
                 />
-                <path d="M 102 325 L 188 320 L 196 355 L 106 362 Z" fill="#17273b" stroke="rgba(96, 165, 250, 0.55)" strokeWidth="1.4" />
-                <text x="412" y="324" textAnchor="middle" fill="rgba(45, 212, 191, 0.36)" fontSize="11" letterSpacing="6">
-                  維多利亞港 · VICTORIA HARBOUR
-                </text>
+                <path
+                  d={wgs84RingToSvgPath(CHEK_LAP_KOK_WGS84, regionalZoom)}
+                  fill="#17273b"
+                  stroke="rgba(96, 165, 250, 0.62)"
+                  strokeWidth="1.5"
+                />
 
-                {(Object.keys(DISTRICTS) as DistrictId[]).map((id) => {
-                  const d = DISTRICTS[id];
-                  const isSel = id === selectedDistrictId;
+                {/* Task A02: Shared-projection HK Major Highways */}
+                {HK_MAJOR_ROADS_WGS84.map((pts, idx) => (
+                  <path
+                    key={`road-${idx}`}
+                    d={wgs84PolylineToSvgPath(pts, regionalZoom)}
+                    fill="none"
+                    stroke="rgba(217, 167, 96, 0.32)"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                ))}
+
+                {/* Task A02: Shared-projection MTR & Airport Express Lines */}
+                {HK_RAIL_LINES_WGS84.map((line, idx) => (
+                  <path
+                    key={`rail-${idx}`}
+                    d={wgs84PolylineToSvgPath(line.pts, regionalZoom)}
+                    fill="none"
+                    stroke={line.color}
+                    strokeOpacity="0.62"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3"
+                  />
+                ))}
+
+                {/* Task A02: Projected Mountain Ridge Contours & Elevation Markers */}
+                {HK_MOUNTAINS_WGS84.map((m) => {
+                  const [mx, my] = projectWgs84ToRegionalSvg(m.lat, m.lon, regionalZoom);
+                  if (mx < 24 || mx > 750 || my < 24 || my > 596) return null;
                   return (
-                    <g
-                      key={id}
-                      transform={`translate(${d.mapX}, ${d.mapY})`}
-                      onClick={() => setSelectedDistrictId(id)}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {(isSel || d.isFull3D) && (
-                        <circle
-                          r={isSel ? 22 : 16}
-                          fill="none"
-                          stroke={d.accentColor}
-                          strokeWidth={isSel ? 1.8 : 1.1}
-                          opacity={isSel ? 0.9 : 0.45}
-                        />
-                      )}
-                      <circle
-                        r={d.isFull3D ? 10 : 7}
-                        fill={d.isFull3D ? d.accentColor : '#0b1320'}
-                        stroke={d.accentColor}
-                        strokeWidth="2.2"
-                      />
-                      <text
-                        x={id === 'central' || id === 'victoria_peak' ? -16 : id === 'airport' || id === 'tokyo_fuji' ? 0 : 16}
-                        y={id === 'airport' ? -20 : id === 'tokyo_fuji' ? 28 : id === 'tst_hunghom' ? -6 : id === 'victoria_peak' ? 6 : 4}
-                        textAnchor={id === 'airport' || id === 'tokyo_fuji' ? 'middle' : id === 'central' || id === 'victoria_peak' ? 'end' : 'start'}
-                        fill={d.isFull3D ? '#ffffff' : 'rgba(244,239,230,0.6)'}
-                        fontSize={d.isFull3D ? 13 : 11}
-                        fontWeight={d.isFull3D ? 600 : 400}
-                        fontFamily="var(--font-serif)"
-                      >
-                        {d.number} · {t(d.name, lang)}
+                    <g key={m.nameEn} transform={`translate(${mx}, ${my})`} opacity={0.62}>
+                      <polygon points="0,-6 5,4 -5,4" fill="none" stroke="#94a3b8" strokeWidth="1" />
+                      <text x={8} y={3} fill="rgba(148,163,184,0.8)" fontSize="9">
+                        {lang === 'en' ? `${m.nameEn} ${m.elev}` : `${m.nameZh} ${m.elev}`}
                       </text>
                     </g>
                   );
                 })}
+
+                {/* Projected Geographic Area Watermarks */}
+                {(() => {
+                  const [kx, ky] = projectWgs84ToRegionalSvg(22.338, 114.178, regionalZoom);
+                  const [hx, hy] = projectWgs84ToRegionalSvg(22.244, 114.185, regionalZoom);
+                  const [vx, vy] = projectWgs84ToRegionalSvg(22.292, 114.165, regionalZoom);
+                  return (
+                    <>
+                      <text x={kx} y={ky} textAnchor="middle" fill="rgba(244,239,230,0.2)" fontSize="12" letterSpacing="6">
+                        九龍 · KOWLOON
+                      </text>
+                      <text x={hx} y={hy} textAnchor="middle" fill="rgba(244,239,230,0.2)" fontSize="11.5" letterSpacing="5">
+                        香港島 · HK ISLAND
+                      </text>
+                      <text x={vx} y={vy} textAnchor="middle" fill="rgba(45, 212, 191, 0.35)" fontSize="10.5" letterSpacing="4">
+                        維多利亞港 · VICTORIA HARBOUR
+                      </text>
+                    </>
+                  );
+                })()}
+
+                {/* Overseas Flight Route (Chek Lap Kok -> Tokyo Overseas Inset) */}
+                {(() => {
+                  const clk = DISTRICTS.airport;
+                  const [ax, ay] = projectWgs84ToRegionalSvg(clk.lat, clk.lon, regionalZoom);
+                  const startX = Math.max(40, Math.min(720, ax));
+                  const startY = Math.max(80, Math.min(560, ay));
+                  const endX = 815;
+                  const endY = 128;
+                  const ctrlX = (startX + endX) * 0.52;
+                  const ctrlY = Math.min(startY, endY) - 68;
+                  return (
+                    <g>
+                      <path
+                        d={`M ${startX} ${startY} Q ${ctrlX} ${ctrlY} ${endX} ${endY}`}
+                        fill="none"
+                        stroke="url(#flightRouteGrad)"
+                        strokeWidth="1.6"
+                        strokeDasharray="6 5"
+                      />
+                      <text
+                        x={ctrlX}
+                        y={ctrlY + 12}
+                        textAnchor="middle"
+                        fill="rgba(147, 197, 253, 0.72)"
+                        fontSize="10"
+                        letterSpacing="2"
+                      >
+                        HKG ✈ TYO · 2,900 KM
+                      </text>
+                    </g>
+                  );
+                })()}
+
+                {/* 6 Hong Kong Real-Coordinate Locations (+ Hung Hom sub-point inside TST) */}
+                {(Object.keys(DISTRICTS) as DistrictId[])
+                  .filter((id) => !DISTRICTS[id].isOverseas)
+                  .map((id) => {
+                    const d = DISTRICTS[id];
+                    const isSel = id === selectedDistrictId;
+                    const [px, py] = projectWgs84ToRegionalSvg(d.lat, d.lon, regionalZoom);
+                    const labelLeft = id === 'central' || id === 'victoria_peak';
+                    const labelTop = id === 'airport' || id === 'mong_kok';
+                    return (
+                      <g key={id}>
+                        {/* District Sub-Points (e.g. Hung Hom inside Tsim Sha Tsui) */}
+                        {d.subPoints?.map((sp) => {
+                          const [sx, sy] = projectWgs84ToRegionalSvg(sp.lat, sp.lon, regionalZoom);
+                          return (
+                            <g
+                              key={sp.id}
+                              transform={`translate(${sx}, ${sy})`}
+                              onClick={() => setSelectedDistrictId(id)}
+                              style={{ cursor: 'pointer' }}
+                            >
+                              <line
+                                x1={px - sx}
+                                y1={py - sy}
+                                x2={0}
+                                y2={0}
+                                stroke="rgba(192, 132, 252, 0.4)"
+                                strokeDasharray="3 3"
+                                strokeWidth="1"
+                              />
+                              <circle r={4.2} fill="#0b1320" stroke={d.accentColor} strokeWidth="1.5" />
+                              <text
+                                x={9}
+                                y={3}
+                                fill="rgba(244,239,230,0.72)"
+                                fontSize={10}
+                                fontFamily="var(--font-serif)"
+                              >
+                                {t(sp.name, lang)}
+                              </text>
+                            </g>
+                          );
+                        })}
+
+                        <g
+                          transform={`translate(${px}, ${py})`}
+                          onClick={() => setSelectedDistrictId(id)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          {(isSel || d.isFull3D) && (
+                            <circle
+                              r={isSel ? 20 : 15}
+                              fill="none"
+                              stroke={d.accentColor}
+                              strokeWidth={isSel ? 1.8 : 1.1}
+                              opacity={isSel ? 0.9 : 0.45}
+                            />
+                          )}
+                          <circle
+                            r={d.isFull3D ? 9.5 : 6.5}
+                            fill={d.isFull3D ? d.accentColor : '#0b1320'}
+                            stroke={d.accentColor}
+                            strokeWidth="2.1"
+                          />
+                          <text
+                            x={labelTop ? 0 : labelLeft ? -14 : 14}
+                            y={labelTop ? -14 : id === 'victoria_peak' ? 12 : 4}
+                            textAnchor={labelTop ? 'middle' : labelLeft ? 'end' : 'start'}
+                            fill={d.isFull3D ? '#ffffff' : 'rgba(244,239,230,0.82)'}
+                            fontSize={d.isFull3D ? 13 : 11.5}
+                            fontWeight={d.isFull3D ? 600 : 500}
+                            fontFamily="var(--font-serif)"
+                          >
+                            {d.number} · {t(d.name, lang)}
+                          </text>
+                        </g>
+                      </g>
+                    );
+                  })}
+
+                {/* Overseas Inset Box: Tokyo + Separate Mt. Fuji Marker (Task A03) */}
+                {(() => {
+                  const tokyo = DISTRICTS.tokyo_fuji;
+                  const fuji = tokyo.subPoints?.[0];
+                  const isSel = selectedDistrictId === 'tokyo_fuji';
+                  return (
+                    <g
+                      onClick={() => setSelectedDistrictId('tokyo_fuji')}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <rect
+                        x={768}
+                        y={28}
+                        width={208}
+                        height={152}
+                        rx={12}
+                        fill="rgba(7, 15, 28, 0.88)"
+                        stroke={isSel ? '#93c5fd' : 'rgba(147, 197, 253, 0.36)'}
+                        strokeWidth={isSel ? 1.8 : 1.2}
+                      />
+                      <text
+                        x={784}
+                        y={50}
+                        fill="rgba(147, 197, 253, 0.82)"
+                        fontSize="10"
+                        letterSpacing="2"
+                      >
+                        {lang === 'en' ? 'OVERSEAS INSET · JAPAN' : '海外插圖 · 日本關東'}
+                      </text>
+                      {/* Stylized Honshu coastline silhouette */}
+                      <path
+                        d="M 786 154 C 812 138, 845 142, 875 130 C 906 118, 932 95, 956 76 L 964 166 L 786 166 Z"
+                        fill="rgba(30, 58, 95, 0.45)"
+                        stroke="rgba(147, 197, 253, 0.28)"
+                        strokeWidth="1"
+                      />
+                      {/* Separate Mt. Fuji Peak Marker (west-southwest of Tokyo) */}
+                      <g transform="translate(832, 128)">
+                        <polygon
+                          points="0,-10 9,6 -9,6"
+                          fill="rgba(224, 242, 254, 0.9)"
+                          stroke="#93c5fd"
+                          strokeWidth="1.2"
+                        />
+                        <text
+                          x={0}
+                          y={20}
+                          textAnchor="middle"
+                          fill="rgba(224, 242, 254, 0.85)"
+                          fontSize="10.5"
+                          fontFamily="var(--font-serif)"
+                        >
+                          {fuji ? t(fuji.name, lang) : '富士山'}
+                        </text>
+                      </g>
+                      {/* Tokyo City Node */}
+                      <g transform="translate(914, 102)">
+                        {isSel && (
+                          <circle r={16} fill="none" stroke="#93c5fd" strokeWidth="1.5" opacity="0.85" />
+                        )}
+                        <circle r={6.5} fill="#0b1320" stroke="#93c5fd" strokeWidth="2.1" />
+                        <text
+                          x={0}
+                          y={-13}
+                          textAnchor="middle"
+                          fill="#f4efe6"
+                          fontSize="12"
+                          fontWeight="600"
+                          fontFamily="var(--font-serif)"
+                        >
+                          {tokyo.number} · {t(tokyo.name, lang)}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })()}
               </svg>
             </div>
 
@@ -1262,34 +1622,86 @@ export const HongKongMapModal: React.FC = () => {
             >
               <div>
                 <div style={{ fontSize: 11, letterSpacing: '0.2em', color: selectedDistrict.accentColor, marginBottom: 6 }}>
-                  DISTRICT {selectedDistrict.number}
+                  SITE {selectedDistrict.number} · {selectedDistrict.lat.toFixed(4)}°N, {selectedDistrict.lon.toFixed(4)}°E
                 </div>
-                <h2 className="font-serif-hk" style={{ fontSize: 22, fontWeight: 500, margin: '0 0 6px' }}>
+                <h2 className="font-serif-hk" style={{ fontSize: 22, fontWeight: 500, margin: '0 0 4px' }}>
                   {t(selectedDistrict.name, lang)}
                 </h2>
-                <div style={{ fontSize: 12, color: '#9da6b5', marginBottom: 14 }}>{t(selectedDistrict.regionTag, lang)}</div>
+                <div style={{ fontSize: 12, color: '#f5c67a', marginBottom: 8, fontFamily: 'var(--font-serif)' }}>
+                  {t(selectedDistrict.chapterTitle, lang)}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#9da6b5', marginBottom: 14 }}>{t(selectedDistrict.regionTag, lang)}</div>
                 <p style={{ fontSize: 12.5, lineHeight: 1.7, color: 'rgba(244,239,230,0.82)' }}>
                   {t(selectedDistrict.description, lang)}
                 </p>
+
+                {selectedDistrict.subPoints && selectedDistrict.subPoints.length > 0 && (
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(244,239,230,0.08)' }}>
+                    <div style={{ fontSize: 10.5, letterSpacing: '0.14em', color: 'rgba(244,239,230,0.52)', marginBottom: 6 }}>
+                      {lang === 'en' ? 'SUB-POINTS / MARKERS' : '區內子點 / 獨立標註'}
+                    </div>
+                    {selectedDistrict.subPoints.map((sp) => (
+                      <div key={sp.id} style={{ fontSize: 12, color: '#e2e8f0', marginBottom: 4 }}>
+                        · {t(sp.name, lang)}
+                        {sp.note ? `（${t(sp.note, lang)}）` : ''}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectedDistrictId === 'airport' && (
+                  <button
+                    onClick={() => setRegionalZoom(regionalZoom === 'airport_focus' ? 'hk_full' : 'airport_focus')}
+                    style={{
+                      marginTop: 14,
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: '1px solid rgba(96, 165, 250, 0.45)',
+                      background: 'rgba(96, 165, 250, 0.14)',
+                      color: '#bfdbfe',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                    }}
+                  >
+                    {regionalZoom === 'airport_focus'
+                      ? lang === 'en'
+                        ? 'Back to Full HK View'
+                        : '返回全港視圖'
+                      : lang === 'en'
+                        ? 'Zoom into Chek Lap Kok Airport'
+                        : '獨立放大檢視赤鱲角機場'}
+                  </button>
+                )}
               </div>
 
               {selectedDistrict.isFull3D ? (
-                <button
-                  onClick={() => setMapTab('district')}
-                  style={{
-                    width: '100%',
-                    padding: '11px 14px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(217, 167, 96, 0.55)',
-                    background: 'rgba(217, 167, 96, 0.22)',
-                    color: '#fff1d6',
-                    cursor: 'pointer',
-                    fontSize: 13,
-                    letterSpacing: '0.08em',
-                  }}
-                >
-                  打開中環實景矢量地圖 →
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: 11, color: 'rgba(244,239,230,0.55)' }}>
+                    {lang === 'en'
+                      ? `Unnamed Central footprints queued for audit: ${UNNAMED_BUILDING_AUDIT_QUEUE.length}`
+                      : `中環未命名輪廓已入核名隊列：${UNNAMED_BUILDING_AUDIT_QUEUE.length} 棟（無虛構名）`}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'rgba(244,239,230,0.46)', lineHeight: 1.45 }}>
+                    © OpenStreetMap · 香港地政總署 Building & 5m DTM (EPSG:2326)
+                  </div>
+                  <button
+                    onClick={() => setMapTab('district')}
+                    style={{
+                      width: '100%',
+                      padding: '11px 14px',
+                      borderRadius: 8,
+                      border: '1px solid rgba(217, 167, 96, 0.55)',
+                      background: 'rgba(217, 167, 96, 0.22)',
+                      color: '#fff1d6',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      letterSpacing: '0.08em',
+                    }}
+                  >
+                    打開中環實景矢量地圖 →
+                  </button>
+                </div>
               ) : (
                 <div
                   style={{
@@ -1302,7 +1714,9 @@ export const HongKongMapModal: React.FC = () => {
                     lineHeight: 1.55,
                   }}
                 >
-                  此片區為下一階段實景挖塊規劃。目前集中精雕「03 中環核心實景區（約 10 個足球場）」——不再做假切圖佔位，待中環完全達標後再逐區按同級實景開放。
+                  {lang === 'en'
+                    ? 'Locked — not yet open for 3D exploration (teleport disabled).'
+                    : '未開放點位（禁止傳送）。目前集中精雕中環 3D 實景，待中環達標後按同級實景逐區開放。'}
                 </div>
               )}
             </div>

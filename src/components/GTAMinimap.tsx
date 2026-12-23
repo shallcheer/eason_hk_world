@@ -23,7 +23,7 @@ export const GTAMinimap: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
   const [rotateWithHeading, setRotateWithHeading] = useState(true);
 
-  const { playerPosition, playerYaw, currentStreet, waypoint, openMap, settings } = useGameStore();
+  const { playerPosition, playerYaw, floorLayer, currentStreet, waypoint, openMap, settings } = useGameStore();
   const lang = settings.language;
 
   const width = expanded ? 344 : 262;
@@ -41,9 +41,15 @@ export const GTAMinimap: React.FC = () => {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // 1. Natural deep Victoria Harbour slate-blue
+    // 1. Natural deep Victoria Harbour slate-blue (fills full rotated frame — zero white corners!)
     ctx.fillStyle = '#0c1d2e';
     ctx.fillRect(0, 0, width, height);
+
+    // Strict inner clip margin prevents half-sliced markers along radar edge (Task A06)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(2, 2, width - 4, height - 4);
+    ctx.clip();
 
     const px = playerPosition[0];
     const pz = playerPosition[2];
@@ -140,13 +146,22 @@ export const GTAMinimap: React.FC = () => {
       ctx.stroke();
     }
 
-    // 7. Natural 2.5D Shaded Real Building Polygons (subtle drop-shadow + clean architectural mass)
+    // 7. Task A05 & A06: Tiered Real Building Outlines (Podium/Mid/Tower) + Hero Landmark Plan Graphics
+    const uprightHeroLabels: { x: number; z: number; text: string; color: string }[] = [];
     for (const b of CENTRAL_BUILDINGS) {
       if (b.pts.length < 3) continue;
-      const tall = b.h >= 120;
-      const shadowOff = Math.min(5, b.h * 0.025);
+      // Task A06: Fade buildings directly overhanging the player or when on elevated walkway
+      const distToPlayer = Math.hypot(b.cx - px, b.cz - pz);
+      const fadeAbove = floorLayer === 'bridge' && distToPlayer < 48 ? 0.52 : 1.0;
 
-      // Soft drop shadow
+      const isHero = b.style === 'ifc' || b.style === 'boc' || b.style === 'hsbc' || b.style === 'jardine';
+      const tier = b.h >= 180 ? 3 : b.h >= 90 ? 2 : b.h >= 35 ? 1 : 0;
+      const shadowOff = Math.min(4.2, b.h * 0.018);
+
+      ctx.save();
+      ctx.globalAlpha = fadeAbove;
+
+      // Soft tiered drop shadow
       ctx.beginPath();
       ctx.moveTo(b.pts[0][0] + shadowOff, b.pts[0][1] + shadowOff);
       for (let i = 1; i < b.pts.length; i++) ctx.lineTo(b.pts[i][0] + shadowOff, b.pts[i][1] + shadowOff);
@@ -154,17 +169,79 @@ export const GTAMinimap: React.FC = () => {
       ctx.fillStyle = 'rgba(4, 7, 12, 0.42)';
       ctx.fill();
 
-      // Building roof mass
+      // Tiered footprint fill (podium -> midrise -> tower -> supertall)
       ctx.beginPath();
       ctx.moveTo(b.pts[0][0], b.pts[0][1]);
       for (let i = 1; i < b.pts.length; i++) ctx.lineTo(b.pts[i][0], b.pts[i][1]);
       ctx.closePath();
-      ctx.fillStyle = tall ? '#2c3747' : '#212936';
+      ctx.fillStyle =
+        isHero
+          ? '#32445c'
+          : tier === 3
+            ? '#303e52'
+            : tier === 2
+              ? '#283344'
+              : tier === 1
+                ? '#222b38'
+                : '#1c232d';
       ctx.fill();
-      ctx.strokeStyle = tall ? 'rgba(180, 198, 222, 0.24)' : 'rgba(120, 136, 158, 0.16)';
-      ctx.lineWidth = 0.8 / scale;
+      ctx.strokeStyle = isHero
+        ? 'rgba(245, 198, 122, 0.72)'
+        : tier >= 2
+          ? 'rgba(180, 198, 222, 0.28)'
+          : 'rgba(120, 136, 158, 0.18)';
+      ctx.lineWidth = (isHero ? 1.35 : 0.8) / scale;
       ctx.stroke();
+
+      // Task A05: Bespoke hero landmark plan-view graphics (IFC twin crowns, BOC triangular prisms, Jardine portholes, HSBC trusses)
+      if (b.style === 'ifc') {
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+        ctx.lineWidth = 1.1 / scale;
+        ctx.beginPath();
+        ctx.arc(b.cx, b.cz, b.h > 300 ? 15 : 11, 0, Math.PI * 2);
+        ctx.stroke();
+        uprightHeroLabels.push({ x: b.cx, z: b.cz, text: b.h > 300 ? 'IFC2' : 'IFC1', color: '#bae6fd' });
+      } else if (b.style === 'boc' && b.pts.length >= 4) {
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+        ctx.lineWidth = 1.1 / scale;
+        ctx.beginPath();
+        ctx.moveTo(b.pts[0][0], b.pts[0][1]);
+        ctx.lineTo(b.pts[2][0], b.pts[2][1]);
+        ctx.moveTo(b.pts[1][0], b.pts[1][1]);
+        ctx.lineTo(b.pts[3][0], b.pts[3][1]);
+        ctx.stroke();
+        uprightHeroLabels.push({ x: b.cx, z: b.cz, text: 'BOC', color: '#f8fafc' });
+      } else if (b.style === 'jardine') {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.75)';
+        for (const dx of [-8, 0, 8]) {
+          ctx.beginPath();
+          ctx.arc(b.cx + dx, b.cz, 2.2 / scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        uprightHeroLabels.push({ x: b.cx, z: b.cz, text: 'JH', color: '#fde68a' });
+      } else if (b.style === 'hsbc') {
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.8)';
+        ctx.lineWidth = 1.2 / scale;
+        ctx.beginPath();
+        ctx.moveTo(b.cx - 18, b.cz - 6);
+        ctx.lineTo(b.cx + 18, b.cz + 6);
+        ctx.moveTo(b.cx - 18, b.cz + 6);
+        ctx.lineTo(b.cx + 18, b.cz - 6);
+        ctx.stroke();
+        uprightHeroLabels.push({ x: b.cx, z: b.cz, text: 'HSBC', color: '#fca5a5' });
+      }
+      ctx.restore();
     }
+
+    // Task A06: Elevated Man Kwong St Footbridge layer slice (highlighted cyan when on bridge!)
+    ctx.save();
+    ctx.strokeStyle = floorLayer === 'bridge' ? '#2dd4bf' : 'rgba(45, 212, 191, 0.32)';
+    ctx.lineWidth = (floorLayer === 'bridge' ? 5.2 : 3.2) / scale;
+    ctx.beginPath();
+    ctx.moveTo(83, -410);
+    ctx.lineTo(83, -516);
+    ctx.stroke();
+    ctx.restore();
 
     // 8. Real Hong Kong Observation Wheel Subtle Ring
     ctx.beginPath();
@@ -173,34 +250,58 @@ export const GTAMinimap: React.FC = () => {
     ctx.lineWidth = 1.6 / scale;
     ctx.stroke();
 
-    // 9. Real MTR Station Exits (clean small HK MTR crimson emblem, NO white clutter dots)
+    // 9. Real MTR Station Exits (clean small HK MTR crimson emblem; dimmed when on elevated bridge)
     for (const poi of CENTRAL_POIS) {
       if (poi.cat !== 'mtr') continue;
       ctx.beginPath();
       ctx.arc(poi.x, poi.z, 4.2 / scale, 0, Math.PI * 2);
-      ctx.fillStyle = '#c81e3f';
+      ctx.fillStyle = floorLayer === 'bridge' ? 'rgba(200, 30, 63, 0.45)' : '#c81e3f';
       ctx.fill();
     }
 
-    // 10. Active GPS Waypoint Line
+    // 10. Active GPS Waypoint Route (Task A07: real street-following A* polyline!)
     if (waypoint) {
       ctx.save();
-      ctx.setLineDash([6 / scale, 5 / scale]);
-      ctx.strokeStyle = '#f5c67a';
-      ctx.lineWidth = 2.2 / scale;
+      ctx.setLineDash([6 / scale, 4 / scale]);
+      ctx.strokeStyle = settings.colorblindHints ? '#38bdf8' : '#f5c67a';
+      ctx.lineWidth = 2.4 / scale;
       ctx.beginPath();
-      ctx.moveTo(px, pz);
-      ctx.lineTo(waypoint.x, waypoint.z);
+      if (waypoint.route && waypoint.route.length >= 2) {
+        ctx.moveTo(waypoint.route[0][0], waypoint.route[0][1]);
+        for (let i = 1; i < waypoint.route.length; i++) {
+          ctx.lineTo(waypoint.route[i][0], waypoint.route[i][1]);
+        }
+      } else {
+        ctx.moveTo(px, pz);
+        ctx.lineTo(waypoint.x, waypoint.z);
+      }
       ctx.stroke();
       ctx.restore();
 
       ctx.beginPath();
       ctx.arc(waypoint.x, waypoint.z, 6 / scale, 0, Math.PI * 2);
-      ctx.fillStyle = '#f5c67a';
+      ctx.fillStyle = settings.colorblindHints ? '#38bdf8' : '#f5c67a';
       ctx.fill();
     }
 
-    ctx.restore(); // Back to screen space
+    // Task A05: Counter-rotated upright hero labels (always readable when radar rotates!)
+    ctx.font = `700 ${8.5 / scale}px "Noto Sans TC", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const lbl of uprightHeroLabels) {
+      if (Math.hypot(lbl.x - px, lbl.z - pz) > (expanded ? 240 : 170)) continue;
+      ctx.save();
+      ctx.translate(lbl.x, lbl.z);
+      if (rotateWithHeading) ctx.rotate(headingClockwise);
+      ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
+      ctx.fillRect(-16 / scale, -6 / scale, 32 / scale, 12 / scale);
+      ctx.fillStyle = lbl.color;
+      ctx.fillText(lbl.text, 0, 0.5 / scale);
+      ctx.restore();
+    }
+
+    ctx.restore(); // Back to clipped screen space
+    ctx.restore(); // Release inner clip
 
     // 11. Subtle Vignette Frame + Player Vision Cone & Chevron
     ctx.save();
@@ -249,7 +350,7 @@ export const GTAMinimap: React.FC = () => {
     ctx.fillText('N', nx, ny + 0.5);
 
     ctx.restore();
-  }, [playerPosition, playerYaw, waypoint, width, height, rotateWithHeading, expanded]);
+  }, [playerPosition, playerYaw, floorLayer, waypoint, width, height, rotateWithHeading, expanded, settings.colorblindHints]);
 
   const wpDist = waypoint
     ? Math.round(Math.hypot(waypoint.x - playerPosition[0], waypoint.z - playerPosition[2]))
@@ -371,8 +472,8 @@ export const GTAMinimap: React.FC = () => {
         >
           {currentStreet || (lang === 'en' ? 'Central Waterfront' : '中環海濱長廊')}
         </span>
-        <span style={{ fontSize: 10, color: '#d9a760', letterSpacing: '0.08em', flexShrink: 0 }}>
-          [M] MAP
+        <span style={{ fontSize: 10, color: floorLayer === 'bridge' ? '#2dd4bf' : '#d9a760', letterSpacing: '0.06em', flexShrink: 0 }}>
+          {floorLayer === 'bridge' ? 'L2 連廊 · ' : ''}[M] MAP
         </span>
       </div>
     </div>

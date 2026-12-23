@@ -358,11 +358,22 @@ export function createVictoriaHarbourWater() {
   const qVec = new THREE.Vector4();
   const mirrorCamera = new THREE.PerspectiveCamera();
 
+  let frameSkipCounter = 0;
+
   mesh.onBeforeRender = (renderer, scene, camera) => {
     mirrorWorldPos.setFromMatrixPosition(mesh.matrixWorld);
     camWorldPos.setFromMatrixPosition(camera.matrixWorld);
     rotMat.extractRotation(mesh.matrixWorld);
     planeNormal.set(0, 0, 1).applyMatrix4(rotMat);
+
+    // Task I05: Occlusion & inland culling — skip planar mirror pass deep inside Central streets
+    // (Pedder St / Queen's Rd / LKF have full building occlusion toward Victoria Harbour!)
+    const inlandOccluded = camWorldPos.z > -120 && camWorldPos.y < 14;
+    if (inlandOccluded) return;
+
+    // Far-distance reflection throttling: at >220m from seawall update every 2nd frame; waterfront stays 100% live!
+    frameSkipCounter = (frameSkipCounter + 1) & 1;
+    if (camWorldPos.z > -320 && camWorldPos.y < 18 && frameSkipCounter === 1) return;
 
     viewVec.subVectors(mirrorWorldPos, camWorldPos);
     if (viewVec.dot(planeNormal) > 0) return;

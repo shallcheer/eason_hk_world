@@ -935,7 +935,12 @@ export function buildCentralHarbourfront(
       roughness: 0.32,
     });
     neonMaterials.push(clockMat);
-    const handMat = new THREE.MeshStandardMaterial({ color: 0x111514, roughness: 0.35, metalness: 0.6 });
+    // Task E01: Crisp night-readable clock hands (deep charcoal silhouette against backlit vintage dial)
+    const handMat = new THREE.MeshStandardMaterial({
+      color: 0x090c0b,
+      roughness: 0.28,
+      metalness: 0.72,
+    });
 
     for (let f = 0; f < 4; f++) {
       const a = (f * Math.PI) / 2;

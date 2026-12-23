@@ -26,9 +26,12 @@ export function buildCentralStreetProps(
   const group = new THREE.Group();
   const lampLights: THREE.PointLight[] = [];
   const signalPairs: {
-    redMat: THREE.MeshStandardMaterial;
-    greenMat: THREE.MeshStandardMaterial;
-    phaseOffset: number;
+    vehRedMat: THREE.MeshStandardMaterial;
+    vehAmberMat: THREE.MeshStandardMaterial;
+    vehGreenMat: THREE.MeshStandardMaterial;
+    pedRedMat: THREE.MeshStandardMaterial;
+    pedGreenMat: THREE.MeshStandardMaterial;
+    phaseGroup: 0 | 1;
   }[] = [];
 
   const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x262c34, metalness: 0.72, roughness: 0.34 });
@@ -76,30 +79,48 @@ export function buildCentralStreetProps(
     whiteRim.position.set(2.35, 4.95, 0.13);
     g.add(whiteRim);
 
-    const redMat = new THREE.MeshStandardMaterial({
+    const vehRedMat = new THREE.MeshStandardMaterial({
       color: 0x481212,
       emissive: 0xff2222,
       emissiveIntensity: 1.8,
     });
-    const amberMat = new THREE.MeshStandardMaterial({
+    const vehAmberMat = new THREE.MeshStandardMaterial({
       color: 0x432808,
-      emissive: 0x332200,
-      emissiveIntensity: 0.2,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.04,
     });
-    const greenMat = new THREE.MeshStandardMaterial({
-      color: 0x22e58b,
+    const vehGreenMat = new THREE.MeshStandardMaterial({
+      color: 0x0a291a,
       emissive: 0x10d978,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.04,
     });
-    signalPairs.push({ redMat, greenMat, phaseOffset });
+    // Task C04: Dedicated pedestrian mats strictly mutually exclusive with conflicting vehicle flow
+    const pedRedMat = new THREE.MeshStandardMaterial({
+      color: 0x481212,
+      emissive: 0xff2b2b,
+      emissiveIntensity: 1.8,
+    });
+    const pedGreenMat = new THREE.MeshStandardMaterial({
+      color: 0x0a291a,
+      emissive: 0x10e588,
+      emissiveIntensity: 0.04,
+    });
+    signalPairs.push({
+      vehRedMat,
+      vehAmberMat,
+      vehGreenMat,
+      pedRedMat,
+      pedGreenMat,
+      phaseGroup: phaseOffset > 1 ? 1 : 0,
+    });
 
-    const rLens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), redMat);
+    const rLens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), vehRedMat);
     rLens.position.set(2.35, 5.28, 0.19);
     g.add(rLens);
-    const aLens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), amberMat);
+    const aLens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), vehAmberMat);
     aLens.position.set(2.35, 4.95, 0.19);
     g.add(aLens);
-    const gLens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), greenMat);
+    const gLens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), vehGreenMat);
     gLens.position.set(2.35, 4.62, 0.19);
     g.add(gLens);
 
@@ -107,14 +128,14 @@ export function buildCentralStreetProps(
     const pedBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.62, 0.26), darkSteelMat);
     pedBox.position.set(0, 2.55, 0.16);
     g.add(pedBox);
-    // Compact standing / walking pictograms, lit in sync with the signal pair.
+    // Compact standing / walking pictograms driven by dedicated pedestrian phase (mutually exclusive with conflicting vehicles!)
     for(const moving of [false,true]){
       const shape=new THREE.Shape();
       const joints=moving ? [[-.03,.063],[.03,.063],[.09,-.009],[.07,-.024],[.026,.012],[.024,-.029],[.082,-.10],[.045,-.10],[0,-.046],[-.055,-.10],[-.09,-.10],[-.025,-.02],[-.016,.018],[-.071,-.023],[-.089,-.002]]
         : [[-.055,.065],[.055,.065],[.055,-.025],[.034,-.025],[.034,-.103],[.006,-.103],[.006,-.02],[-.006,-.02],[-.006,-.103],[-.034,-.103],[-.034,-.025],[-.055,-.025]];
       joints.forEach(([x,y],i)=>i?shape.lineTo(x,y):shape.moveTo(x,y));
       shape.closePath();
-      const mat=moving?greenMat:redMat;
+      const mat = moving ? pedGreenMat : pedRedMat;
       const torso=new THREE.Mesh(new THREE.ShapeGeometry(shape),mat);
       torso.position.set(0,moving?2.4:2.7,.3);g.add(torso);
       const head=new THREE.Mesh(new THREE.CircleGeometry(.032,12),mat);
@@ -365,9 +386,16 @@ export function buildCentralStreetProps(
   addHKMTRCanopy(-75.7, -350.9, Math.PI, '香港站', 'F', 'HONG KONG · IFC MALL');
 
   // ========================
-  // 5. PEDDER ST × DES VOEUX RD C ROAD MARKINGS, HK STREET PLAQUES, GUARDRAILS & ORANGE BINS
+  // 5. PEDDER ST × DES VOEUX RD C ROAD MARKINGS (Task B03: polygonOffset + single non-flickering layer)
   // ========================
-  const crossingPaint=new THREE.MeshStandardMaterial({color:0xf3bd36,roughness:.83});
+  const crossingPaint = new THREE.MeshStandardMaterial({
+    color: 0xf3bd36,
+    roughness: 0.84,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    depthWrite: false,
+  });
   const addSignalCrossing = (x: number, z: number, rotY: number, width = 7.4) => {
     const zg = new THREE.Group();
     const count = Math.max(4, Math.floor(width / 1.1));
@@ -375,7 +403,8 @@ export function buildCentralStreetProps(
       const offset = (i - (count - 1) / 2) * 1.05;
       const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 3.0), crossingPaint);
       stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(offset, 0.09, 0);
+      stripe.position.set(offset, 0.095, 0);
+      stripe.renderOrder = 3;
       zg.add(stripe);
       for(const k of [-1,1]){
         const stud=new THREE.Mesh(new THREE.CylinderGeometry(.073,.083,.022,8),silverSteelMat);
@@ -483,12 +512,30 @@ export function buildCentralStreetProps(
   }
 
   const update = (elapsed: number) => {
-    // Realistic Hong Kong traffic light alternating cycle every 8 seconds
+    // Task C04: Unified 28-second HK traffic signal phase table with amber + all-red clearance + flashing green man.
+    // Conflicting vehicle streams & pedestrian crossings NEVER receive green simultaneously!
+    const cycle = elapsed % 28;
+    const flashOn = Math.floor(elapsed * 4) % 2 === 0;
     for (const pair of signalPairs) {
-      const greenPhase = Math.sin(elapsed * 0.4 + pair.phaseOffset) > 0;
-      pair.greenMat.color.setHex(greenPhase ? 0x159e5d : 0x0a291a);
-      pair.greenMat.emissiveIntensity = greenPhase ? 1.6 : 0.015;
-      pair.redMat.emissiveIntensity = greenPhase ? 0.015 : 1.8;
+      const t = pair.phaseGroup === 0 ? cycle : (cycle + 14) % 28;
+      // Vehicle phase: 0..10s green, 10..12.5s amber, 12.5..28s red (with 1.5s all-red clearance)
+      const vehGreen = t < 10.0;
+      const vehAmber = t >= 10.0 && t < 12.5;
+      const vehRed = t >= 12.5;
+      // Crossing pedestrian phase (runs ONLY while this pole's conflicting vehicles are red: 14.5..24.5s)
+      const pedSolidGreen = t >= 14.5 && t < 21.5;
+      const pedFlashGreen = t >= 21.5 && t < 24.5;
+      const pedGreenLit = pedSolidGreen || (pedFlashGreen && flashOn);
+      const pedRedLit = !pedSolidGreen && !pedFlashGreen;
+
+      pair.vehGreenMat.color.setHex(vehGreen ? 0x159e5d : 0x0a291a);
+      pair.vehGreenMat.emissiveIntensity = vehGreen ? 1.8 : 0.015;
+      pair.vehAmberMat.emissiveIntensity = vehAmber ? 1.9 : 0.015;
+      pair.vehRedMat.emissiveIntensity = vehRed ? 1.8 : 0.015;
+
+      pair.pedGreenMat.color.setHex(pedGreenLit ? 0x15b86d : 0x0a291a);
+      pair.pedGreenMat.emissiveIntensity = pedGreenLit ? 1.9 : 0.015;
+      pair.pedRedMat.emissiveIntensity = pedRedLit ? 1.8 : 0.015;
     }
   };
 

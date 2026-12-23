@@ -76,13 +76,50 @@ export function drape(g: THREE.BufferGeometry) {
   return g;
 }
 
-// Prototype covered footbridge crossing Man Kwong St. Only enter via either landing.
-export const bridgeX=83, bridgeStart=-410, bridgeEnd=-516;
-export function deckY(z:number){
-  return Math.max(0,Math.min(6,(bridgeStart-z)*0.5,(z-bridgeEnd)*0.5));
+// Prototype covered footbridge crossing Man Kwong St. Only enter via either landing (Task C08).
+export type FloorLayer = 'ground' | 'bridge';
+
+export const bridgeX = 83, bridgeStart = -410, bridgeEnd = -516;
+export function deckY(z: number) {
+  return Math.max(0, Math.min(6, (bridgeStart - z) * 0.5, (z - bridgeEnd) * 0.5));
 }
-export function walkHeight(x:number,z:number,previousY:number){
-  const y=deckY(z);
-  if(Math.abs(x-bridgeX)<2.15 && y>0 && (previousY>0.25 || y<0.32)) return y;
-  return ground(x,z);
+
+/**
+ * Explicit floor-layer state machine (Task C08):
+ * - Jumping under the 6m footbridge (e.g. X=83, Z=-455) NEVER ascends onto 'bridge'.
+ * - Only entering via the two ramp landings (0 < deckY <= 0.42 while grounded) switches ground -> bridge.
+ * - Leaving the bridge bounds or walking down the landing switches bridge -> ground.
+ */
+export function resolveFloorLayer(
+  x: number,
+  z: number,
+  currentLayer: FloorLayer,
+  isAirborne: boolean
+): FloorLayer {
+  const y = deckY(z);
+  const withinSpan = Math.abs(x - bridgeX) < 2.15 && y > 0;
+  if (currentLayer === 'bridge') {
+    if (!withinSpan || y <= 0.04) return 'ground';
+    return 'bridge';
+  }
+  // On ground: only ramp landing entry while grounded can ascend to bridge
+  if (withinSpan && !isAirborne && y <= 0.42) {
+    return 'bridge';
+  }
+  return 'ground';
+}
+
+export function walkHeightForLayer(x: number, z: number, layer: FloorLayer): number {
+  if (layer === 'bridge') {
+    const y = deckY(z);
+    if (Math.abs(x - bridgeX) < 2.15 && y > 0) return y;
+  }
+  return ground(x, z);
+}
+
+export function walkHeight(x: number, z: number, previousY: number, layer?: FloorLayer) {
+  if (layer) return walkHeightForLayer(x, z, layer);
+  const y = deckY(z);
+  if (Math.abs(x - bridgeX) < 2.15 && y > 0 && (previousY > 0.25 || y < 0.32)) return y;
+  return ground(x, z);
 }

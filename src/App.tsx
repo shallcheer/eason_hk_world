@@ -2,6 +2,7 @@ import React from 'react';
 import { HongKongCanvas } from './scene/HongKongCanvas';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHUD } from './components/GameHUD';
+import { PocketPhone } from './components/PocketPhone';
 import { HongKongMapModal } from './components/HongKongMapModal';
 import { TransitOverlay } from './components/TransitOverlay';
 import { AlbumModal, NewJourneyModal, SaveSlotsModal, SettingsModal } from './components/Modals';
@@ -73,6 +74,9 @@ export const App: React.FC = () => {
 
       {/* Active Screen Layer */}
       {screen === 'title' ? <TitleOverlay /> : !cleanView && <GameHUD />}
+
+      {/* In-World Hong Kong Pocket Phone & Octopus Transit Wallet (Tasks M01-M08, N01-N07) */}
+      {screen === 'playing' && !cleanView && modal === 'none' && <PocketPhone />}
 
       {/* Interactive Modals */}
       {modal === 'new_journey' && <NewJourneyModal />}

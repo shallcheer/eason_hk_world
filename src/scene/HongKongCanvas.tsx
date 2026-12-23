@@ -1,4 +1,4 @@
-import { ground, walkHeight, bridgeX, bridgeEnd, bridgeStart, deckY } from './grade';
+import { ground, walkHeightForLayer, resolveFloorLayer, FloorLayer, bridgeX, bridgeEnd, bridgeStart, deckY } from './grade';
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -10,6 +10,7 @@ import {
   buildCentralWorld,
   CENTRAL_CURATED_SPOTS,
   CENTRAL_SEAT_SPOTS,
+  SeatSpot,
   centralApproach,
   onCentralGround,
   findNearbyCentralBuilding,
@@ -20,6 +21,11 @@ import { createSkyDome, createVictoriaHarbourWater, RainSystem } from './weather
 import { computeAtmosphereState } from './hkAstronomy';
 import { PlayerAvatar, SitStyle } from './playerAvatar';
 import { UI_TEXT } from '../i18n/translations';
+import { CENTRAL_BUILDINGS } from '../data/realCentralGIS';
+import { buildLandmarkProfile, KOWLOON_ICC_LANDMARK } from '../data/landmarkProfiles';
+import { computeWalkingRoute, distanceToRoute } from './navigation';
+import { usePhonePayStore } from '../store/phonePayStore';
+import { hkSoundscape } from '../audio/hkSoundscape';
 
 function damp(cur: number, target: number, lambda: number, dt: number): number {
   return THREE.MathUtils.lerp(cur, target, 1 - Math.exp(-lambda * dt));
@@ -49,15 +55,15 @@ export const HongKongCanvas: React.FC = () => {
     renderer.shadowMap.autoUpdate = false;
     renderer.setSize(initW, initH);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
+    renderer.toneMappingExposure = 1.02;
     container.appendChild(renderer.domElement);
 
-    // 2. Scene & Extended Panoramic Camera
+    // 2. Scene & Extended Panoramic Camera (Task B03: tighter near/far ratio eliminates road Z-fighting)
     const scene = new THREE.Scene();
-    const fog = new THREE.FogExp2('#0c1b2c', 0.00085);
+    const fog = new THREE.FogExp2('#0c1b2c', 0.00045);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(48, initW / initH, 0.12, 9600);
+    const camera = new THREE.PerspectiveCamera(48, initW / initH, 0.25, 6200);
 
     // 3. Post-processing Cinema Bloom
     const composer = new EffectComposer(renderer);
@@ -143,25 +149,49 @@ export const HongKongCanvas: React.FC = () => {
     let velZ = 0;
     let prevPlayerYaw = playerYaw;
 
-    // Locomotion action physics (Jump & Sit!)
+    // Locomotion action physics (Explicit Floor Layer C08 + Strict Bench Sitting C07!)
     let verticalVel = 0;
     let isAirborne = false;
+    let floorLayer: FloorLayer = initial.floorLayer ?? 'ground';
     let isSitting = false;
-    let sitStyle: SitStyle = 'ground';
+    let activeSeat: SeatSpot | null = null;
+    let sitStyle: SitStyle = 'bench';
+    let smoothShoulder: number = initial.settings.cameraShoulder;
+    let smoothFov = 48;
 
-    // Clean stand-up helper: steps smoothly forward off bench colliders so player never clips inside bench!
+    // Clean stand-up helper (Task C07): tries front & side exit candidates so blocked exits switch sides safely!
     const standUpFromSit = () => {
       if (!isSitting) return;
-      if (sitStyle === 'bench') {
-        const fx = -Math.sin(playerYaw);
-        const fz = -Math.cos(playerYaw);
-        playerPos.x += fx * 0.68;
-        playerPos.z += fz * 0.68;
-        resolvePolygonCollisions(playerPos, world.colliders, 0.48);
+      const fx = -Math.sin(playerYaw);
+      const fz = -Math.cos(playerYaw);
+      const rx = Math.cos(playerYaw);
+      const rz = -Math.sin(playerYaw);
+      const candidates: [number, number][] = activeSeat?.exitCandidates ?? [
+        [0.72, 0],
+        [0.68, 0.65],
+        [0.68, -0.65],
+      ];
+      for (const [fwd, lat] of candidates) {
+        const cx = playerPos.x + fx * fwd + rx * lat;
+        const cz = playerPos.z + fz * fwd + rz * lat;
+        const test = new THREE.Vector3(cx, playerPos.y, cz);
+        resolvePolygonCollisions(test, world.colliders, 0.48);
+        if (onCentralGround(test.x, test.z) && Math.hypot(test.x - cx, test.z - cz) < 0.22) {
+          playerPos.x = test.x;
+          playerPos.z = test.z;
+          break;
+        }
       }
+      activeSeat = null;
       isSitting = false;
     };
 
+    // Task L06: Last verified walkable ground point for graceful boundary recovery
+    let lastSafeX = initial.playerPosition[0];
+    let lastSafeZ = initial.playerPosition[2];
+    // Task I03 & I04: Pre-store base intensities for distance-budgeted streetlamps
+    const lampBaseIntensities = world.lampLights.map((l) => Math.max(12, l.intensity));
+    const lampWorldPos = new THREE.Vector3();
     let lastScreen = initial.screen;
     let lastTeleportNonce = initial.teleportNonce;
     let lastCaptureCount = initial.captureRequested;
@@ -229,8 +259,72 @@ export const HongKongCanvas: React.FC = () => {
     // Input Tracking
     const keys: Record<string, boolean> = {};
     let isDragging = false;
+    let dragMoved = false;
     let prevX = 0;
     let prevY = 0;
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+
+    // Task A08: Occlusion-tested 3D raycast picking for Central buildings & distant Kowloon ICC!
+    const inspectLandmarkAtScreenPos = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const origin = raycaster.ray.origin;
+      const dir = raycaster.ray.direction;
+
+      // Analytic ray-vs-AABB hit against ALL Central buildings (tests closer building occlusion first!)
+      let nearestT = Infinity;
+      let nearestBld: (typeof CENTRAL_BUILDINGS)[number] | null = null;
+      const box = new THREE.Box3();
+      const hitPt = new THREE.Vector3();
+
+      for (const b of CENTRAL_BUILDINGS) {
+        if (b.pts.length < 3) continue;
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const [px, pz] of b.pts) {
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (pz < minZ) minZ = pz;
+          if (pz > maxZ) maxZ = pz;
+        }
+        const baseY = ground(b.cx, b.cz);
+        box.min.set(minX, baseY, minZ);
+        box.max.set(maxX, baseY + b.h, maxZ);
+        if (raycaster.ray.intersectBox(box, hitPt)) {
+          const dist = hitPt.distanceTo(origin);
+          if (dist > 1.2 && dist < nearestT) {
+            nearestT = dist;
+            nearestBld = b;
+          }
+        }
+      }
+
+      // Check distant Kowloon ICC (105.7, -2353.6, 80.5x484x80.8) ONLY if not occluded by a closer Central building!
+      const iccBox = new THREE.Box3(
+        new THREE.Vector3(105.7 - 48, 0, -2353.6 - 48),
+        new THREE.Vector3(105.7 + 48, 484, -2353.6 + 48)
+      );
+      if (raycaster.ray.intersectBox(iccBox, hitPt)) {
+        const iccDist = hitPt.distanceTo(origin);
+        if (iccDist < nearestT && dir.z < -0.1) {
+          useGameStore.getState().setInspectedLandmark(KOWLOON_ICC_LANDMARK);
+          return;
+        }
+      }
+
+      if (nearestBld) {
+        const profile = buildLandmarkProfile(nearestBld);
+        if (profile) {
+          useGameStore.getState().setInspectedLandmark(profile);
+        } else {
+          useGameStore.getState().setInspectedLandmark(null);
+        }
+      } else {
+        useGameStore.getState().setInspectedLandmark(null);
+      }
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -239,13 +333,29 @@ export const HongKongCanvas: React.FC = () => {
 
       const st = useGameStore.getState();
 
-      // ESC closes any open modal on BOTH Title Screen and Playing Screen!
-      if (code === 'Escape' && !e.repeat && st.modal !== 'none') {
-        st.setModal('none');
-        return;
+      // ESC closes any open modal, pocket phone, or inspected landmark card (Task L03 mutual exclusion!)
+      if (code === 'Escape' && !e.repeat) {
+        if (st.modal !== 'none') {
+          st.setModal('none');
+          return;
+        }
+        const phone = usePhonePayStore.getState();
+        if (phone.phoneOpen) {
+          phone.togglePhone(false);
+          return;
+        }
+        if (st.inspectedLandmark) {
+          st.setInspectedLandmark(null);
+          return;
+        }
       }
 
       if (st.screen !== 'playing' || st.transit?.active) return;
+
+      if (code === 'KeyP' && !e.repeat && st.modal === 'none') {
+        usePhonePayStore.getState().togglePhone();
+        return;
+      }
 
       // Instant single-tap WASD / Arrow key cleanly stands up from sitting!
       if (
@@ -264,6 +374,17 @@ export const HongKongCanvas: React.FC = () => {
         }
       } else if (code === 'KeyV' && !e.repeat && st.modal === 'none') {
         st.cycleCameraMode();
+      } else if (code === 'KeyQ' && !e.repeat && st.modal === 'none') {
+        // Task F08: Toggle left/right third-person camera shoulder
+        st.toggleCameraShoulder();
+      } else if (code === 'KeyZ' && !e.repeat && st.modal === 'none') {
+        // Task F04: Cycle walking pace (slow 1.0 / normal 1.4 / brisk 1.9 m/s)
+        const order = ['normal', 'brisk', 'slow'] as const;
+        const next = order[(order.indexOf(st.walkPace) + 1) % order.length];
+        st.setWalkPace(next);
+        const paceMsg =
+          next === 'slow' ? '慢走 1.0 m/s' : next === 'brisk' ? '快走 1.9 m/s' : '常走 1.4 m/s';
+        st.showToast(paceMsg);
       } else if (code === 'KeyC' && !e.repeat && st.modal === 'none') {
         st.requestPhotoCapture();
       } else if (code === 'Space' && !e.repeat && st.modal === 'none') {
@@ -279,20 +400,33 @@ export const HongKongCanvas: React.FC = () => {
           if (isSitting) {
             standUpFromSit();
           } else {
+            // Task C07: Strict bench-only sitting (no arbitrary ground sitting!)
             const seat = findNearestSeat();
-            velX = 0;
-            velZ = 0;
             if (seat) {
-              playerPos.x = seat.x;
-              playerPos.z = seat.z;
-              playerPos.y = walkHeight(seat.x, seat.z, playerPos.y);
+              velX = 0;
+              velZ = 0;
+              // Pick nearest unoccupied seat slot along the bench axis
+              const rx = Math.cos(seat.yaw);
+              const rz = -Math.sin(seat.yaw);
+              let bestSlotOffset = 0;
+              let bestSlotDist = Infinity;
+              for (const off of seat.seatOffsets) {
+                const sx = seat.x + rx * off;
+                const sz = seat.z + rz * off;
+                const d = Math.hypot(playerPos.x - sx, playerPos.z - sz);
+                if (d < bestSlotDist) {
+                  bestSlotDist = d;
+                  bestSlotOffset = off;
+                }
+              }
+              playerPos.x = seat.x + rx * bestSlotOffset;
+              playerPos.z = seat.z + rz * bestSlotOffset;
+              playerPos.y = walkHeightForLayer(playerPos.x, playerPos.z, floorLayer);
               playerYaw = seat.yaw;
+              activeSeat = seat;
               sitStyle = 'bench';
               isSitting = true;
               st.showToast(seat.label[st.settings.language]);
-            } else {
-              sitStyle = 'ground';
-              isSitting = true;
             }
           }
         }
@@ -307,6 +441,7 @@ export const HongKongCanvas: React.FC = () => {
       const st = useGameStore.getState();
       if (st.screen !== 'playing' || st.modal !== 'none' || st.transit?.active) return;
       isDragging = true;
+      dragMoved = false;
       prevX = e.clientX;
       prevY = e.clientY;
     };
@@ -316,6 +451,7 @@ export const HongKongCanvas: React.FC = () => {
       const sens = useGameStore.getState().settings.cameraSensitivity;
       const dx = e.clientX - prevX;
       const dy = e.clientY - prevY;
+      if (Math.hypot(dx, dy) > 2.5) dragMoved = true;
       prevX = e.clientX;
       prevY = e.clientY;
       camYaw -= dx * 0.0042 * sens;
@@ -323,8 +459,15 @@ export const HongKongCanvas: React.FC = () => {
       camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0032 * sens, -0.88, 0.72);
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      const wasClick = isDragging && !dragMoved;
       isDragging = false;
+      if (wasClick) {
+        const st = useGameStore.getState();
+        if (st.screen === 'playing' && st.modal === 'none' && !st.transit?.active) {
+          inspectLandmarkAtScreenPos(e.clientX, e.clientY);
+        }
+      }
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -390,9 +533,12 @@ export const HongKongCanvas: React.FC = () => {
         velZ = 0;
         prevPlayerYaw = playerYaw;
         isSitting = false;
+        activeSeat = null;
         isAirborne = false;
         verticalVel = 0;
-        playerPos.y = walkHeight(playerPos.x, playerPos.z, st.playerPosition[1]);
+        // Task C08: Restore saved floorLayer cleanly so loading on bridge never drops to ground
+        floorLayer = st.floorLayer ?? (st.playerPosition[1] > 1.2 ? 'bridge' : 'ground');
+        playerPos.y = walkHeightForLayer(playerPos.x, playerPos.z, floorLayer);
         lastScreen = st.screen;
         lastTeleportNonce = st.teleportNonce;
 
@@ -439,13 +585,27 @@ export const HongKongCanvas: React.FC = () => {
       sky.mesh.position.set(camera.position.x, 0, camera.position.z);
 
       fog.color.lerp(atmo.fogColor, lerpRate);
-      fog.density = THREE.MathUtils.lerp(fog.density, atmo.fogDensity * 0.62, lerpRate);
+      fog.density = THREE.MathUtils.lerp(fog.density, atmo.fogDensity * 0.72, lerpRate);
+
+      // Task I01 & F09: Crisp exposure + 1st-person exposure lock EV bias
+      const baseExposure = atmo.isNight ? 1.12 : 1.02;
+      const targetExposure =
+        st.cameraMode === 'first'
+          ? baseExposure * Math.pow(2, st.settings.exposureBias * 0.5)
+          : baseExposure;
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(
+        renderer.toneMappingExposure,
+        targetExposure,
+        lerpRate
+      );
 
       sunLight.color.lerp(atmo.sunColor, lerpRate);
       sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, atmo.sunIntensity, lerpRate);
-      const sx = Math.round(playerPos.x / 35) * 35;
-      const sz = Math.round(playerPos.z / 35) * 35;
-      const key = [sx, sz, Math.round(st.hourOfDay * 30), st.season].join('/');
+      // Task I02: Tighter 12m texel-quantized follow + live refresh while player moves so character shadow never freezes
+      const sx = Math.round(playerPos.x / 12) * 12;
+      const sz = Math.round(playerPos.z / 12) * 12;
+      const movingShadowTick = Math.hypot(velX, velZ) > 0.12 ? Math.floor(elapsed * 12) : 0;
+      const key = [sx, sz, Math.round(st.hourOfDay * 60), st.season, movingShadowTick].join('/');
       if (key !== shadowKey) {
         shadowKey = key;
         shadowCenter.set(sx, ground(sx, sz), sz);
@@ -455,9 +615,9 @@ export const HongKongCanvas: React.FC = () => {
       }
 
       hemiLight.color.lerp(atmo.hemiSky, lerpRate);
-      hemiLight.groundColor.lerp(atmo.hemiGround.clone().offsetHSL(0, 0, 0.14), lerpRate);
-      hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, atmo.hemiIntensity * 1.45, lerpRate);
-      ambientFill.intensity = THREE.MathUtils.lerp(ambientFill.intensity, atmo.isNight ? 0.34 : 0.5, lerpRate);
+      hemiLight.groundColor.lerp(atmo.hemiGround.clone().offsetHSL(0, 0, 0.08), lerpRate);
+      hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, atmo.hemiIntensity * 1.12, lerpRate);
+      ambientFill.intensity = THREE.MathUtils.lerp(ambientFill.intensity, atmo.isNight ? 0.34 : 0.26, lerpRate);
 
       water.uniforms.uTime.value = elapsed;
       water.uniforms.uBaseColor.value.lerp(atmo.waterBase, lerpRate);
@@ -483,22 +643,33 @@ export const HongKongCanvas: React.FC = () => {
       water.uniforms.uFogColor.value.copy(fog.color);
       water.uniforms.uFogDensity.value = fog.density;
 
-      for (const m of world.neonMaterials) {
-        m.emissiveIntensity = THREE.MathUtils.lerp(
-          m.emissiveIntensity,
-          Math.max(0.45, atmo.neonStrength * 0.88),
-          lerpRate
-        );
-      }
-      for (const m of world.windowMaterials) {
-        m.emissiveIntensity = THREE.MathUtils.lerp(
-          m.emissiveIntensity,
-          atmo.windowStrength * 0.85,
-          lerpRate
-        );
-      }
-      for (const l of world.lampLights) {
-        l.intensity = THREE.MathUtils.lerp(l.intensity, atmo.isNight ? 18 : 6, lerpRate);
+      // Task I06: Staggered time-of-day window & neon lighting schedule (office towers vs storefronts vs late night)
+      const hr = ((st.hourOfDay % 24) + 24) % 24;
+      const lateOfficeFactor = hr >= 23.0 || hr < 5.5 ? 0.42 : hr >= 21.5 ? 0.72 : 1.0;
+      const duskFactor = atmo.sunElevationDeg < 4 ? THREE.MathUtils.clamp((4 - atmo.sunElevationDeg) / 10, 0, 1) : 0;
+      world.neonMaterials.forEach((m, idx) => {
+        const groupOffset = (idx % 3) * 0.08;
+        const target = Math.max(0.35, (atmo.neonStrength - groupOffset) * 0.88);
+        m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, target, lerpRate);
+      });
+      world.windowMaterials.forEach((m, idx) => {
+        // Group 0/1: offices dim progressively after 22:00; Group 2+: shops & heritage stay warm
+        const scheduleMult = idx % 3 === 0 ? lateOfficeFactor : idx % 3 === 1 ? 0.55 + 0.45 * lateOfficeFactor : 1.0;
+        const target = atmo.windowStrength * 0.85 * scheduleMult;
+        m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, target, lerpRate);
+      });
+
+      // Task I03 & I04: Staggered dusk/dawn streetlight threshold + distance-budgeted active point lights (zero pop!)
+      for (let i = 0; i < world.lampLights.length; i++) {
+        const l = world.lampLights[i];
+        l.getWorldPosition(lampWorldPos);
+        const dist = Math.hypot(lampWorldPos.x - playerPos.x, lampWorldPos.z - playerPos.z);
+        // Smooth hysteresis falloff: full intensity inside 55m, tapers smoothly to 0 by 135m
+        const budgetWeight = 1 - THREE.MathUtils.smoothstep(dist, 55, 135);
+        const groupThreshold = (i % 4) * 0.12;
+        const nightOn = THREE.MathUtils.clamp((duskFactor - groupThreshold) / (1 - groupThreshold), 0, 1);
+        const targetInt = lampBaseIntensities[i] * (0.14 + 0.86 * nightOn) * budgetWeight;
+        l.intensity = THREE.MathUtils.lerp(l.intensity, targetInt, lerpRate);
       }
       for (const m of world.roadMaterials) {
         m.roughness = THREE.MathUtils.lerp(m.roughness, atmo.roadRoughness, lerpRate);
@@ -514,6 +685,13 @@ export const HongKongCanvas: React.FC = () => {
         waypointBeam.position.set(st.waypoint.x, 120, st.waypoint.z);
         if (Math.hypot(playerPos.x - st.waypoint.x, playerPos.z - st.waypoint.z) < 8) {
           st.setWaypoint(null);
+        } else if (
+          !st.waypoint.route ||
+          distanceToRoute(playerPos.x, playerPos.z, st.waypoint.route) > 18
+        ) {
+          // Task A07: Auto-recalculate street-following A* route when player deviates > 18m
+          const freshRoute = computeWalkingRoute(playerPos.x, playerPos.z, st.waypoint.x, st.waypoint.z);
+          st.setWaypoint({ ...st.waypoint, route: freshRoute });
         }
       } else {
         waypointBeam.visible = false;
@@ -572,8 +750,10 @@ export const HongKongCanvas: React.FC = () => {
           }
 
           isRunning = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
-          // Brisk natural HK walking pace (2.55 m/s climbs Man Kwong footbridge cleanly!) + 5.8 m/s run
-          const maxSpeed = isRunning ? 5.85 : 2.55;
+          const isSlowWalk = Boolean(keys['AltLeft'] || keys['AltRight']) || st.walkPace === 'slow';
+          const isBriskWalk = st.walkPace === 'brisk';
+          // Task F04: Calibrated natural HK walk/run speeds (slow 1.0, normal 1.4, brisk 1.9, run 4.2 m/s)
+          const maxSpeed = isRunning ? 4.2 : isSlowWalk ? 1.0 : isBriskWalk ? 1.9 : 1.4;
 
           if (!isSitting) {
             let targetVx = 0;
@@ -582,18 +762,13 @@ export const HongKongCanvas: React.FC = () => {
               const len = Math.hypot(forward, strafe);
               const nf = forward / len;
               const ns = strafe / len;
-              // True GTA-style camera-relative 8-directional locomotion (no forced camera spin!)
+              // Task F08: Pure decoupled movement direction vs camera look direction (no forced auto-spin!)
               const fx = -Math.sin(camYaw);
               const fz = -Math.cos(camYaw);
               const rx = Math.cos(camYaw);
               const rz = -Math.sin(camYaw);
               targetVx = (fx * nf + rx * ns) * maxSpeed;
               targetVz = (fz * nf + rz * ns) * maxSpeed;
-
-              // Subtle optional gentle camera follow only when moving sideways while NOT dragging mouse
-              if (st.cameraMode !== 'first' && strafe !== 0 && forward >= 0 && !isDragging) {
-                camYaw -= strafe * 0.34 * dt;
-              }
             }
 
             // Smooth acceleration & crisp deceleration (feels weighty and responsive, zero jerky snap!)
@@ -610,11 +785,7 @@ export const HongKongCanvas: React.FC = () => {
             const wantDist = Math.hypot(stepX, stepZ);
 
             if (wantDist > 0.0001) {
-              const onBridge =
-                previousZ > bridgeEnd &&
-                previousZ < bridgeStart &&
-                Math.abs(previousX - bridgeX) < 2.15 &&
-                playerPos.y > 0.25;
+              const onBridge = floorLayer === 'bridge';
 
               const tryStep = (dx: number, dz: number): boolean => {
                 const cand = new THREE.Vector3(previousX + dx, playerPos.y, previousZ + dz);
@@ -622,17 +793,19 @@ export const HongKongCanvas: React.FC = () => {
                 if (onBridge) cand.x = THREE.MathUtils.clamp(cand.x, bridgeX - 1.84, bridgeX + 1.84);
                 const cx = cand.x;
                 const cz = cand.z;
-                const floorY = walkHeight(cx, cz, playerPos.y);
+                const nextLayer = resolveFloorLayer(cx, cz, floorLayer, isAirborne);
+                const floorY = walkHeightForLayer(cx, cz, nextLayer);
                 const hitsSupport =
                   Math.abs(cx - bridgeX) < 1.03 &&
                   [-504, -483, -461, -439, -422].some((k) => Math.abs(cz - k) < 1.03);
                 const blocked =
                   !onCentralGround(cx, cz) ||
-                  (!onBridge && hitsSupport && floorY < 0.3) ||
-                  (!onBridge && Math.abs(cx - bridgeX) < 2.15 && deckY(cz) > 0.32 && deckY(cz) < 2.1 && floorY < 0.1);
+                  (nextLayer === 'ground' && hitsSupport) ||
+                  (nextLayer === 'ground' && Math.abs(cx - bridgeX) < 2.15 && deckY(cz) > 0.42 && deckY(cz) < 2.1);
                 if (blocked) return false;
                 playerPos.x = cx;
                 playerPos.z = cz;
+                floorLayer = nextLayer;
                 if (!isAirborne) playerPos.y = floorY;
                 return true;
               };
@@ -685,8 +858,8 @@ export const HongKongCanvas: React.FC = () => {
         const turnRate = yawDelta / Math.max(dt, 0.001);
         prevPlayerYaw = playerYaw;
 
-        // Vertical Jump & Gravity Physics (works seamlessly on DTM slopes, Pier 7-10 decks & elevated footbridge!)
-        const surfaceY = walkHeight(playerPos.x, playerPos.z, playerPos.y);
+        // Vertical Jump & Gravity Physics (Task C08: strictly bound to explicit floorLayer!)
+        const surfaceY = walkHeightForLayer(playerPos.x, playerPos.z, floorLayer);
         if (isAirborne) {
           verticalVel -= 17.2 * dt;
           playerPos.y += verticalVel * dt;
@@ -733,10 +906,19 @@ export const HongKongCanvas: React.FC = () => {
         });
 
         // ========================
-        // ZERO-JITTER SPHERICAL CINEMA CAMERA RIG (RULE-OF-THIRDS SHOULDER + WHEEL ZOOM!)
+        // ZERO-JITTER SPHERICAL CINEMA CAMERA RIG (Task F08 Shoulder Swap + Task F09 35mm Equivalent FOV)
         // ========================
         smoothCamYaw = damp(smoothCamYaw, camYaw, 16, dt);
         smoothCamPitch = damp(smoothCamPitch, camPitch, 16, dt);
+        smoothShoulder = damp(smoothShoulder, st.settings.cameraShoulder, 10, dt);
+
+        // Task F09: 35mm full-frame vertical FOV = 37.8° in 1st-person photography mode; 48° in 3rd-person
+        const targetFov = st.cameraMode === 'first' ? 37.8 : 48;
+        if (Math.abs(smoothFov - targetFov) > 0.05) {
+          smoothFov = damp(smoothFov, targetFov, 10, dt);
+          camera.fov = smoothFov;
+          camera.updateProjectionMatrix();
+        }
 
         const cosP = Math.cos(smoothCamPitch);
         const sinP = Math.sin(smoothCamPitch);
@@ -745,11 +927,10 @@ export const HongKongCanvas: React.FC = () => {
         const lookDirZ = -Math.cos(smoothCamYaw) * cosP;
 
         if (st.cameraMode === 'third') {
-          // Rule-of-thirds right shoulder framing (0.46m offset keeps ICC / Pier 7 / street ahead unobstructed!)
-          const runBoost = isRunning && moveSpeed > 3.2 ? 0.52 : 0;
-          const targetDist = isSitting ? Math.min(userCamDist, 2.75) : userCamDist + runBoost;
-          const rightOffset = 0.46;
-          const pivotY = playerPos.y + (isSitting ? (sitStyle === 'bench' ? 1.08 : 0.74) : 1.48);
+          const runBoost = isRunning && moveSpeed > 2.8 ? 0.45 : 0;
+          const targetDist = isSitting ? Math.max(2.6, Math.min(userCamDist, 3.0)) : userCamDist + runBoost;
+          const rightOffset = 0.46 * smoothShoulder;
+          const pivotY = playerPos.y + (isSitting ? 1.08 : 1.48);
 
           pivotVec.set(
             playerPos.x + Math.cos(smoothCamYaw) * rightOffset,
@@ -759,7 +940,8 @@ export const HongKongCanvas: React.FC = () => {
 
           camDirVec.set(-lookDirX, -lookDirY, -lookDirZ).normalize();
           const safeDist = findSafeCameraDistance(pivotVec, camDirVec, targetDist);
-          const distLambda = safeDist < smoothCamDist ? 26 : 8;
+          // Independent fast shrink (28) vs gentle release (6) avoids wall jitter (Task F08)
+          const distLambda = safeDist < smoothCamDist ? 28 : 6;
           smoothCamDist = damp(smoothCamDist, safeDist, distLambda, dt);
 
           camera.position.copy(pivotVec).addScaledVector(camDirVec, smoothCamDist);
@@ -773,7 +955,11 @@ export const HongKongCanvas: React.FC = () => {
           );
           camera.lookAt(smoothLookAt);
         } else if (st.cameraMode === 'first') {
-          const eyeY = playerPos.y + (isSitting ? (sitStyle === 'bench' ? 1.24 : 1.02) : 1.66);
+          const bob =
+            !st.settings.reduceMotion && moveSpeed > 0.25 && !isSitting
+              ? Math.sin(elapsed * (isRunning ? 11 : 7.5)) * 0.025
+              : 0;
+          const eyeY = playerPos.y + (isSitting ? 1.24 : 1.66) + bob;
           camera.position.set(playerPos.x, eyeY, playerPos.z);
           camera.lookAt(
             playerPos.x + lookDirX * 26,
@@ -797,14 +983,35 @@ export const HongKongCanvas: React.FC = () => {
         }
 
         const cameraGap = Math.hypot(camera.position.x - playerPos.x, camera.position.z - playerPos.z);
-        if (cameraGap < (isRaining && !isSitting ? 1.15 : 0.85)) {
+        // Task C07: Never hide avatar in 3rd-person while sitting on a bench
+        if (!isSitting && cameraGap < (isRaining ? 1.15 : 0.85)) {
           avatar.group.visible = false;
         }
 
-        // Periodic HUD sync (live street, building, posture & nearby bench prompt!)
+        // Task L06: Soft walkable boundary recovery — never fall outside Central walkable map!
+        if (onCentralGround(playerPos.x, playerPos.z)) {
+          lastSafeX = playerPos.x;
+          lastSafeZ = playerPos.z;
+        } else {
+          playerPos.x = lastSafeX;
+          playerPos.z = lastSafeZ;
+          velX = 0;
+          velZ = 0;
+          st.showToast(
+            st.settings.language === 'en'
+              ? 'Reached Central exploration boundary — returned to safe walkway'
+              : '已抵達中環實景邊界，已返回最近安全步道'
+          );
+        }
+
+        // Periodic HUD sync + WebAudio ambient soundscape update (Task J09)
         syncTimer += dt;
         if (syncTimer > 0.12 && st.modal === 'none') {
           syncTimer = 0;
+          const underCanopy =
+            (Math.abs(playerPos.x - bridgeX) < 3.0 && playerPos.z > bridgeEnd && playerPos.z < bridgeStart) ||
+            (playerPos.x > 315 && playerPos.z < -400);
+          hkSoundscape.updateEnvironment(st.weather, playerPos.z, underCanopy);
           const lang = st.settings.language;
           const nearBld = findNearbyCentralBuilding(playerPos.x, playerPos.z, lang);
           const nearSt = findNearestCentralStreet(playerPos.x, playerPos.z, lang);
@@ -815,7 +1022,8 @@ export const HongKongCanvas: React.FC = () => {
             nearBld,
             nearSt,
             avatar.currentPosture,
-            nearSeat ? nearSeat.label[lang] : null
+            nearSeat ? nearSeat.label[lang] : null,
+            floorLayer
           );
         }
       }
@@ -824,6 +1032,7 @@ export const HongKongCanvas: React.FC = () => {
 
       if (st.captureRequested !== lastCaptureCount) {
         lastCaptureCount = st.captureRequested;
+        hkSoundscape.playShutterClick();
         try {
           const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.9);
           st.addCapturedPhoto(dataUrl);

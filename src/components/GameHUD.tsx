@@ -16,11 +16,17 @@ import {
   Moon,
   Save,
   Settings,
+  SlidersHorizontal,
+  Smartphone,
   Sun,
   Sunrise,
   Sunset,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
+import { usePhonePayStore } from '../store/phonePayStore';
 import { t, UI_TEXT } from '../i18n/translations';
 import { DISTRICTS, TimeOfDay, WeatherType } from '../data/worldData';
 import { formatDecimalHour, SeasonType } from '../scene/hkAstronomy';
@@ -66,10 +72,13 @@ export const GameHUD: React.FC = () => {
     cameraMode,
     playerPosition,
     playerYaw,
+    floorLayer,
     playerPosture,
+    walkPace,
     nearbySeatLabel,
     nearbyLandmark,
     currentStreet,
+    inspectedLandmark,
     photos,
     toastMessage,
     activeSlotId,
@@ -79,6 +88,9 @@ export const GameHUD: React.FC = () => {
     setSeason,
     setWeather,
     cycleCameraMode,
+    toggleCameraShoulder,
+    updateSettings,
+    setInspectedLandmark,
     requestPhotoCapture,
     openMap,
     setModal,
@@ -87,9 +99,13 @@ export const GameHUD: React.FC = () => {
     returnToTitle,
   } = useGameStore();
 
+  const [showAtmoPanel, setShowAtmoPanel] = React.useState(false);
+  const { phoneOpen, togglePhone, soundMuted, toggleSoundMute, balance } = usePhonePayStore();
+
   const lang = settings.language;
   const district = DISTRICTS[currentDistrict];
   const compass = getCompassLabel(playerYaw);
+  const textScale = settings.largeText ? 1.15 : 1.0;
 
   const safeTop = settings.letterbox ? 52 : 20;
   const safeBottom = settings.letterbox ? 52 : 20;
@@ -154,13 +170,44 @@ export const GameHUD: React.FC = () => {
               position: 'absolute',
               bottom: 54,
               right: 18,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              pointerEvents: 'auto',
               fontFamily: 'monospace',
               fontSize: 11,
-              letterSpacing: '0.16em',
-              color: 'rgba(245, 198, 122, 0.78)',
+              letterSpacing: '0.14em',
+              color: 'rgba(245, 198, 122, 0.86)',
             }}
           >
-            KODAK VISION3 500T · 35MM · {formatDecimalHour(hourOfDay)} HKT
+            <span>
+              KODAK VISION3 500T · 35MM · {formatDecimalHour(hourOfDay)} HKT · EV{' '}
+              {settings.exposureBias >= 0 ? `+${settings.exposureBias.toFixed(1)}` : settings.exposureBias.toFixed(1)}
+            </span>
+            <button
+              onClick={() => updateSettings({ exposureBias: Math.max(-1.5, Math.round((settings.exposureBias - 0.3) * 10) / 10) })}
+              className="hk-glass"
+              style={{ padding: '2px 7px', borderRadius: 5, color: '#f8d493', cursor: 'pointer', fontSize: 11 }}
+              title="降低曝光鎖 (EV-)"
+            >
+              -
+            </button>
+            <button
+              onClick={() => updateSettings({ exposureBias: 0 })}
+              className="hk-glass"
+              style={{ padding: '2px 7px', borderRadius: 5, color: '#f4efe6', cursor: 'pointer', fontSize: 10 }}
+              title="重設曝光鎖 (EV 0)"
+            >
+              AE
+            </button>
+            <button
+              onClick={() => updateSettings({ exposureBias: Math.min(1.5, Math.round((settings.exposureBias + 0.3) * 10) / 10) })}
+              className="hk-glass"
+              style={{ padding: '2px 7px', borderRadius: 5, color: '#f8d493', cursor: 'pointer', fontSize: 11 }}
+              title="提高曝光鎖 (EV+)"
+            >
+              +
+            </button>
           </div>
         </div>
       )}
@@ -247,6 +294,18 @@ export const GameHUD: React.FC = () => {
                   <Compass size={11} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 3 }} />
                   {compass.dir} {Math.round(compass.deg)}°
                 </span>
+                <span>·</span>
+                <span style={{ color: floorLayer === 'bridge' ? '#2dd4bf' : 'rgba(244,239,230,0.72)' }}>
+                  {floorLayer === 'bridge'
+                    ? lang === 'en'
+                      ? 'L2 Footbridge'
+                      : 'L2 天橋連廊'
+                    : lang === 'en'
+                      ? 'L1 Street'
+                      : 'L1 地面'}
+                </span>
+                <span>·</span>
+                <span>{walkPace === 'slow' ? '1.0m/s' : walkPace === 'brisk' ? '1.9m/s' : '1.4m/s'}</span>
               </div>
             </div>
           </div>
@@ -352,7 +411,7 @@ export const GameHUD: React.FC = () => {
             pointerEvents: 'auto',
           }}
         >
-          {/* Row 1: Action Toolbar */}
+          {/* Row 1: Compact Action Toolbar (Task L01: Weather/Time collapsed by default to keep Clock Tower unobstructed!) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <HudButton
               accent
@@ -371,11 +430,35 @@ export const GameHUD: React.FC = () => {
               onClick={requestPhotoCapture}
             />
             <HudButton
+              icon={<SlidersHorizontal size={13} />}
+              label={lang === 'en' ? 'Sky' : '天色'}
+              accent={showAtmoPanel}
+              onClick={() => setShowAtmoPanel((v) => !v)}
+            />
+            <HudButton
+              icon={<Smartphone size={13} />}
+              accent={phoneOpen}
+              label={lang === 'en' ? `Phone [P]` : `手機 [P] · $${Math.round(balance)}`}
+              onClick={() => togglePhone()}
+            />
+            <HudButton
               icon={<Images size={13} />}
               label={`${t(UI_TEXT.hud.albumBtn, lang)}${photos.length > 0 ? ` (${photos.length})` : ''}`}
               onClick={() => setModal('album')}
             />
             <HudButton icon={<Save size={13} />} label={t(UI_TEXT.hud.saveBtn, lang)} onClick={handleQuickSave} />
+            <HudIconButton
+              title={soundMuted ? '開啟香港環境聲' : '靜音環境聲'}
+              onClick={toggleSoundMute}
+            >
+              {soundMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </HudIconButton>
+            <HudIconButton
+              title={lang === 'en' ? 'Switch Shoulder [Q]' : '切換左右肩鏡頭 [Q]'}
+              onClick={toggleCameraShoulder}
+            >
+              <span style={{ fontSize: 10, fontFamily: 'monospace' }}>{settings.cameraShoulder === 1 ? 'R' : 'L'}</span>
+            </HudIconButton>
             <HudIconButton title={t(UI_TEXT.menu.settings, lang)} onClick={() => setModal('settings')}>
               <Settings size={14} />
             </HudIconButton>
@@ -384,133 +467,136 @@ export const GameHUD: React.FC = () => {
             </HudIconButton>
           </div>
 
-          {/* Row 2: Four Seasons (春夏秋冬) + Weather Strip */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            <div
-              className="hk-glass"
-              style={{ borderRadius: 999, padding: '3px 4px', display: 'flex', alignItems: 'center', gap: 2 }}
-            >
-              {SEASON_OPTIONS.map((s) => {
-                const active = season === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => setSeason(s.id)}
-                    title={t(UI_TEXT.seasons[s.id], lang)}
-                    style={{
-                      border: 'none',
-                      borderRadius: 999,
-                      padding: '3px 9px',
-                      fontSize: 11,
-                      cursor: 'pointer',
-                      fontFamily: 'var(--font-serif)',
-                      background: active ? 'rgba(217, 167, 96, 0.3)' : 'transparent',
-                      color: active ? '#f8d493' : 'rgba(244, 239, 230, 0.6)',
-                    }}
-                  >
-                    {lang === 'en' ? t(UI_TEXT.seasons[s.id], lang) : s.badge}
-                  </button>
-                );
-              })}
-            </div>
+          {/* Collapsible Row 2 & Row 3: Four Seasons + Weather + 24h Solar Scrubber (Task L01) */}
+          {showAtmoPanel && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <div
+                  className="hk-glass"
+                  style={{ borderRadius: 999, padding: '3px 4px', display: 'flex', alignItems: 'center', gap: 2 }}
+                >
+                  {SEASON_OPTIONS.map((s) => {
+                    const active = season === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        onClick={() => setSeason(s.id)}
+                        title={t(UI_TEXT.seasons[s.id], lang)}
+                        style={{
+                          border: 'none',
+                          borderRadius: 999,
+                          padding: '3px 9px',
+                          fontSize: 11,
+                          cursor: 'pointer',
+                          fontFamily: 'var(--font-serif)',
+                          background: active ? 'rgba(217, 167, 96, 0.3)' : 'transparent',
+                          color: active ? '#f8d493' : 'rgba(244, 239, 230, 0.6)',
+                        }}
+                      >
+                        {lang === 'en' ? t(UI_TEXT.seasons[s.id], lang) : s.badge}
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <div
-              className="hk-glass"
-              style={{ borderRadius: 999, padding: '3px 4px', display: 'flex', alignItems: 'center', gap: 2 }}
-            >
-              {WEATHER_OPTIONS.map((opt) => {
-                const active = weather === opt.id;
-                return (
+                <div
+                  className="hk-glass"
+                  style={{ borderRadius: 999, padding: '3px 4px', display: 'flex', alignItems: 'center', gap: 2 }}
+                >
+                  {WEATHER_OPTIONS.map((opt) => {
+                    const active = weather === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        onClick={() => setWeather(opt.id)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          border: 'none',
+                          borderRadius: 999,
+                          padding: '3px 8px',
+                          fontSize: 11,
+                          cursor: 'pointer',
+                          background: active ? 'rgba(91, 200, 178, 0.25)' : 'transparent',
+                          color: active ? '#7cecd5' : 'rgba(244, 239, 230, 0.62)',
+                        }}
+                      >
+                        {opt.icon}
+                        <span>{t(UI_TEXT.weather[opt.id], lang)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                className="hk-glass"
+                style={{
+                  borderRadius: 999,
+                  padding: '4px 10px 4px 5px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <button
+                  onClick={useLiveHongKongTime}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    border: 'none',
+                    borderRadius: 999,
+                    padding: '3px 9px',
+                    fontSize: 11,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    background: liveTimeSync ? 'rgba(91, 232, 169, 0.24)' : 'rgba(255,255,255,0.04)',
+                    color: liveTimeSync ? '#7ef3c0' : 'rgba(244, 239, 230, 0.68)',
+                  }}
+                >
+                  <Clock size={11} />
+                  <span>{t(UI_TEXT.hud.liveHKTime, lang)}</span>
+                </button>
+
+                {timePresets.map((tp) => (
                   <button
-                    key={opt.id}
-                    onClick={() => setWeather(opt.id)}
+                    key={tp.id}
+                    onClick={() => setTimeOfDay(tp.id)}
+                    title={t(UI_TEXT.timeOfDay[tp.id], lang)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 4,
+                      gap: 3,
                       border: 'none',
                       borderRadius: 999,
-                      padding: '3px 8px',
-                      fontSize: 11,
+                      padding: '3px 7px',
+                      fontSize: 10.5,
                       cursor: 'pointer',
-                      background: active ? 'rgba(91, 200, 178, 0.25)' : 'transparent',
-                      color: active ? '#7cecd5' : 'rgba(244, 239, 230, 0.62)',
+                      background: 'transparent',
+                      color: 'rgba(244, 239, 230, 0.72)',
                     }}
                   >
-                    {opt.icon}
-                    <span>{t(UI_TEXT.weather[opt.id], lang)}</span>
+                    {tp.icon}
+                    <span>{tp.label}</span>
                   </button>
-                );
-              })}
-            </div>
-          </div>
+                ))}
 
-          {/* Row 3: Live HK Clock + Real Sunrise/Sunset Jumps + 24h Continuous Solar Slider */}
-          <div
-            className="hk-glass"
-            style={{
-              borderRadius: 999,
-              padding: '4px 10px 4px 5px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <button
-              onClick={useLiveHongKongTime}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                border: 'none',
-                borderRadius: 999,
-                padding: '3px 9px',
-                fontSize: 11,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-                background: liveTimeSync ? 'rgba(91, 232, 169, 0.24)' : 'rgba(255,255,255,0.04)',
-                color: liveTimeSync ? '#7ef3c0' : 'rgba(244, 239, 230, 0.68)',
-              }}
-            >
-              <Clock size={11} />
-              <span>{t(UI_TEXT.hud.liveHKTime, lang)}</span>
-            </button>
-
-            {timePresets.map((tp) => (
-              <button
-                key={tp.id}
-                onClick={() => setTimeOfDay(tp.id)}
-                title={t(UI_TEXT.timeOfDay[tp.id], lang)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 3,
-                  border: 'none',
-                  borderRadius: 999,
-                  padding: '3px 7px',
-                  fontSize: 10.5,
-                  cursor: 'pointer',
-                  background: 'transparent',
-                  color: 'rgba(244, 239, 230, 0.72)',
-                }}
-              >
-                {tp.icon}
-                <span>{tp.label}</span>
-              </button>
-            ))}
-
-            <input
-              type="range"
-              min={0}
-              max={23.95}
-              step={0.08}
-              value={hourOfDay}
-              onChange={(e) => setHourOfDay(parseFloat(e.target.value))}
-              aria-label="Hong Kong 24h Solar Clock"
-              style={{ width: 92, accentColor: '#d9a760', cursor: 'pointer' }}
-            />
-          </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={23.95}
+                  step={0.08}
+                  value={hourOfDay}
+                  onChange={(e) => setHourOfDay(parseFloat(e.target.value))}
+                  aria-label="Hong Kong 24h Solar Clock"
+                  style={{ width: 92, accentColor: '#d9a760', cursor: 'pointer' }}
+                />
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -605,15 +691,72 @@ export const GameHUD: React.FC = () => {
           style={{
             borderRadius: 999,
             padding: '5px 15px',
-            fontSize: 11,
+            fontSize: 11 * textScale,
             color: 'rgba(244, 239, 230, 0.64)',
             letterSpacing: '0.05em',
             whiteSpace: 'nowrap',
           }}
         >
-          {t(UI_TEXT.hud.controlsHint, lang)}
+          {t(UI_TEXT.hud.controlsHint, lang)} · Q 換肩 · Z 步速 · 點擊樓宇查資料
         </div>
       </div>
+
+      {/* BOTTOM-RIGHT: Task A08 3D Raycast Landmark Info Card (opens on click, ESC/X closes cleanly) */}
+      {inspectedLandmark && (
+        <div
+          className="hk-glass-strong"
+          style={{
+            position: 'fixed',
+            bottom: safeBottom,
+            right: 24,
+            width: 316,
+            borderRadius: 12,
+            padding: '14px 16px',
+            borderColor: 'rgba(217, 167, 96, 0.48)',
+            pointerEvents: 'auto',
+            boxShadow: '0 18px 44px rgba(0, 0, 0, 0.65)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+            <div>
+              <div style={{ fontFamily: 'var(--font-serif)', fontSize: 15.5 * textScale, color: '#f8d493', fontWeight: 600 }}>
+                {lang === 'en' ? inspectedLandmark.nameEn : inspectedLandmark.nameZh}
+              </div>
+              <div style={{ fontSize: 11 * textScale, color: 'rgba(244,239,230,0.62)', marginTop: 2 }}>
+                {lang === 'en' ? inspectedLandmark.nameZh : inspectedLandmark.nameEn}
+                {inspectedLandmark.heightMeters ? ` · ${inspectedLandmark.heightMeters}m` : ''}
+              </div>
+            </div>
+            <button
+              onClick={() => setInspectedLandmark(null)}
+              title="關閉 [ESC]"
+              style={{
+                border: '1px solid rgba(244,239,230,0.16)',
+                background: 'rgba(255,255,255,0.06)',
+                color: '#f4efe6',
+                borderRadius: 6,
+                width: 24,
+                height: 24,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5 * textScale, lineHeight: 1.5, color: 'rgba(244,239,230,0.82)' }}>
+            <div><span style={{ color: '#9da6b5' }}>用途：</span>{inspectedLandmark.usage}</div>
+            <div><span style={{ color: '#9da6b5' }}>年代：</span>{inspectedLandmark.era}</div>
+            <div><span style={{ color: '#9da6b5' }}>取景：</span>{inspectedLandmark.photoTip}</div>
+            <div style={{ fontSize: 10, color: 'rgba(244,239,230,0.48)', marginTop: 3 }}>
+              來源：{inspectedLandmark.source}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

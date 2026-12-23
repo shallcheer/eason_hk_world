@@ -524,6 +524,21 @@ export const SettingsModal: React.FC = () => {
         checked={settings.bloom}
         onToggle={() => updateSettings({ bloom: !settings.bloom })}
       />
+      <ToggleRow
+        label={lang === 'en' ? 'Reduce Camera Motion' : '減少鏡頭晃動（無障礙）'}
+        checked={settings.reduceMotion}
+        onToggle={() => updateSettings({ reduceMotion: !settings.reduceMotion })}
+      />
+      <ToggleRow
+        label={lang === 'en' ? 'Large HUD Text' : '大字體介面提示（無障礙）'}
+        checked={settings.largeText}
+        onToggle={() => updateSettings({ largeText: !settings.largeText })}
+      />
+      <ToggleRow
+        label={lang === 'en' ? 'Colorblind High-Contrast Waypoints' : '色弱高對比導航提示'}
+        checked={settings.colorblindHints}
+        onToggle={() => updateSettings({ colorblindHints: !settings.colorblindHints })}
+      />
 
       {/* Camera Sensitivity */}
       <div style={{ paddingTop: 16 }}>
@@ -551,6 +566,20 @@ export const SettingsModal: React.FC = () => {
           style={{ width: '100%', accentColor: '#d9a760', cursor: 'pointer' }}
         />
       </div>
+
+      {/* Task Q03: Data Sources & Open Map Attribution */}
+      <div
+        style={{
+          marginTop: 18,
+          paddingTop: 12,
+          borderTop: '1px solid rgba(244, 239, 230, 0.08)',
+          fontSize: 11,
+          lineHeight: 1.6,
+          color: 'rgba(244, 239, 230, 0.52)',
+        }}
+      >
+        <div>數據來源（Q03）：© OpenStreetMap contributors (ODbL) · 香港地政總署 Lands Department Building & 5m DTM (EPSG:2326)</div>
+      </div>
     </ModalShell>
   );
 };
@@ -559,13 +588,57 @@ export const AlbumModal: React.FC = () => {
   const { settings, photos, setModal } = useGameStore();
   const lang = settings.language;
 
+  // Task J10: Export photo storyboard & shot-list manifest (JSON with location, focal length, EV & timecode)
+  const handleExportStoryboardManifest = () => {
+    const manifest = photos.map((p, idx) => ({
+      shotNo: idx + 1,
+      id: p.id,
+      district: p.district,
+      location: p.streetLabel || DISTRICTS[p.district].name[lang],
+      coordsXZ: p.coordsXZ,
+      focalLengthMm: p.focalLengthMm ?? 35,
+      exposureBiasEV: p.exposureBias ?? 0,
+      timeLabel: p.timeLabel,
+      season: p.season,
+      weather: p.weather,
+      timestamp: p.timestamp,
+    }));
+    const blob = new Blob([JSON.stringify({ project: 'Eason HK World', shots: manifest }, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `eason_hk_storyboard_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <ModalShell
-      title={t(UI_TEXT.album.title, lang)}
+      title={`${t(UI_TEXT.album.title, lang)} (${photos.length})`}
       icon={<Camera size={17} />}
       maxWidth={880}
       onClose={() => setModal('none')}
     >
+      {photos.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+          <button
+            onClick={handleExportStoryboardManifest}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 8,
+              border: '1px solid rgba(217, 167, 96, 0.45)',
+              background: 'rgba(217, 167, 96, 0.16)',
+              color: '#f8d493',
+              fontSize: 11.5,
+              cursor: 'pointer',
+            }}
+          >
+            {lang === 'en' ? 'Export Shot-List Manifest (JSON)' : '導出分鏡場記清單 (JSON)'}
+          </button>
+        </div>
+      )}
       {photos.length === 0 ? (
         <div
           style={{
@@ -613,10 +686,13 @@ export const AlbumModal: React.FC = () => {
                   gap: 8,
                 }}
               >
-                <div style={{ fontSize: 11.5, color: 'rgba(244, 239, 230, 0.72)' }}>
-                  <div>{t(DISTRICTS[photo.district].name, lang)}</div>
+                <div style={{ fontSize: 11.5, color: 'rgba(244, 239, 230, 0.78)' }}>
+                  <div>
+                    {photo.streetLabel || t(DISTRICTS[photo.district].name, lang)} · {photo.focalLengthMm ?? 35}mm
+                  </div>
                   <div style={{ fontSize: 10.5, color: 'rgba(244, 239, 230, 0.45)', marginTop: 2 }}>
-                    {photo.timeLabel} · {t(UI_TEXT.seasons[photo.season], lang)}
+                    {photo.timeLabel} · {t(UI_TEXT.seasons[photo.season], lang)} · {t(UI_TEXT.weather[photo.weather], lang)}
+                    {photo.coordsXZ ? ` · X${photo.coordsXZ[0]} Z${photo.coordsXZ[1]}` : ''}
                   </div>
                 </div>
                 <a

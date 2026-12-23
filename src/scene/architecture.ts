@@ -187,29 +187,44 @@ export class Shopfronts {
       if(len<0.01)continue;
       const ux=(bx-ax)/len,uz=(bz-az)/len, angle=Math.atan2(-uz,ux);
       const count=Math.max(1,Math.round(len/5.8)),w=len/count;
+      let prevWallKey = '';
       for(let j=0;j<count;j++){
         const x=ax+(j+.5)*w*ux,z=az+(j+.5)*w*uz,h=ground(x,z);
-        const id=(b.id%997+17*i+31*j)>>>0;
+        // Task D05: Murmur-style integer avalanche hash eliminates constant-modulo bay repetition along walls
+        let hash = (Math.imul(b.id | 0, 2654435761) ^ Math.imul(i + 1, 2246822519) ^ Math.imul(j + 1, 3266489917)) >>> 0;
+        hash = Math.imul(hash ^ (hash >>> 15), 2246822519) >>> 0;
+        hash = (hash ^ (hash >>> 13)) >>> 0;
+        const id = hash;
         const at=(s:number,y:number,f:number):V=>[x+ux*s-uz*f,h+y,z+uz*s+ux*f];
         const box=(s:number,y:number,f:number,width:number,height:number,depth:number,c:number,kind='box')=>
           this.d.box(...at(s,y,f),width,height,depth,c,angle,kind);
         const f=detail?0.36:0.06;
         const high=top-h;
-        const color=palettes[(id+Math.floor(id/7))%6];
-        const baseTint=id%4===0?0xbab0a0:0x82888b;
+        const color=palettes[(id+(id>>>5))%6];
+        const baseTint=(id&3)===0?0xbab0a0:0x82888b;
         // Individual level lintels and stepped plinths absorb the grade along each wall.
         box(0,high/2-1,-0.1,w+0.03,high+2,0.18,baseTint);
         if(w<2.5||high<3.6)continue;
         const doorH=Math.min(3.65,high-0.78);
-        // Select between 3 real Hong Kong storefront sets (11 distinct shop bays!) based on district character
+        // Select between 3 real Hong Kong storefront sets (11 distinct shop bays!) with adjacent anti-repeat (Task D05)
         const isLocalZone = b.cx < -215 || b.style === 'lowrise';
-        const isLuxuryZone = b.style === 'glass_tower' || b.style === 'ifc' || (b.cx > -205 && b.cz > -60 && b.cz < 150 && id % 3 !== 0);
-        const setKey: 'classic' | 'luxury' | 'local' =
-          isLocalZone && id % 4 !== 0
+        const isLuxuryZone = b.style === 'glass_tower' || b.style === 'ifc' || (b.cx > -205 && b.cz > -60 && b.cz < 150 && (id % 3) !== 0);
+        let setKey: 'classic' | 'luxury' | 'local' =
+          isLocalZone && (id % 4) !== 0
             ? 'local'
-            : isLuxuryZone && id % 3 !== 2
+            : isLuxuryZone && (id % 3) !== 2
               ? 'luxury'
               : 'classic';
+        const setBayCount = setKey === 'luxury' ? 3 : 4;
+        let bay = ((id >>> 3) + j * 3) % setBayCount;
+        if (`${setKey}:${bay}` === prevWallKey) {
+          bay = (bay + 1) % setBayCount;
+          if (`${setKey}:${bay}` === prevWallKey) {
+            setKey = setKey === 'classic' ? 'local' : 'classic';
+            bay = (bay + 1) % 4;
+          }
+        }
+        prevWallKey = `${setKey}:${bay}`;
         const bucket = this.buckets[setKey];
         const dh=Math.abs(ground(x+ux*w/2,z+uz*w/2)-ground(x-ux*w/2,z-uz*w/2));
         const sill=0.14+Math.min(.48,dh*0.38);
@@ -217,15 +232,12 @@ export class Shopfronts {
         bucket.panels.push(...at(-w2,sill,0.02),...at(w2,sill,0.02),...at(w2,doorH,0.02),
           ...at(-w2,sill,0.02),...at(w2,doorH,0.02),...at(-w2,doorH,0.02));
         if (setKey === 'luxury') {
-          const bay = (id + j) % 3;
           const u = [0.02, 0.345, 0.675][bay];
           bucket.uv.push(u, 0.04, u + 0.3, 0.04, u + 0.3, 0.94, u, 0.04, u + 0.3, 0.94, u, 0.94);
         } else if (setKey === 'local') {
-          const bay = (id + j) % 4;
           const u = [0.015, 0.26, 0.505, 0.755][bay];
           bucket.uv.push(u, 0.05, u + 0.23, 0.05, u + 0.23, 0.95, u, 0.05, u + 0.23, 0.95, u, 0.95);
         } else {
-          const bay = (id + Math.floor(id / 17) + j) % 4;
           const u = [0.054, 0.289, 0.525, 0.757][bay];
           const v = [0.166, 0.166, 0.166, 0.167][bay];
           const t = bay === 3 ? 0.745 : 0.47;

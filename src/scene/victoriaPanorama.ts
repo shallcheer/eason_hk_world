@@ -269,8 +269,7 @@ export function buildVictoriaHarbourPanorama(
   const tallTowers: [number, number, number, number, number][] = [];
 
   for (let i = 1; i < KOWLOON_BUILDINGS.length; i++) {
-    const [bx, bzRaw, bw, bh, bd] = KOWLOON_BUILDINGS[i];
-    const bz = bzRaw - 332;
+    const [bx, bz, bw, bh, bd] = KOWLOON_BUILDINGS[i];
     if (heroExclusions.some(([hx, hz, hr]) => Math.hypot(bx - hx, bz - hz) < hr)) continue;
     if (bh >= 155) tallTowers.push([bx, bz, bw, bh, bd]);
     else if (bh >= 78) midTowers.push([bx, bz, bw, bh, bd]);

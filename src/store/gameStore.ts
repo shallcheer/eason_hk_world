@@ -17,11 +17,17 @@ import {
   HKSolarTimes,
   SeasonType,
 } from '../scene/hkAstronomy';
+import type { FloorLayer } from '../scene/grade';
+import type { Pt2 } from '../data/realCentralGIS';
 
 export interface CapturedPhoto {
   id: string;
   dataUrl: string;
   district: DistrictId;
+  streetLabel?: string;
+  coordsXZ?: [number, number];
+  focalLengthMm?: number;
+  exposureBias?: number;
   timeLabel: string;
   season: SeasonType;
   weather: WeatherType;
@@ -29,6 +35,7 @@ export interface CapturedPhoto {
 }
 
 export interface SaveSlot {
+  schemaVersion?: number;
   slotId: number;
   savedAt: string;
   district: DistrictId;
@@ -37,8 +44,10 @@ export interface SaveSlot {
   hourOfDay: number;
   season: SeasonType;
   weather: WeatherType;
+  weatherSeed?: number;
   playerPosition: [number, number, number];
   playerYaw: number;
+  floorLayer?: FloorLayer;
   photoCount: number;
 }
 
@@ -48,6 +57,13 @@ export interface GameSettings {
   letterbox: boolean;
   bloom: boolean;
   cameraSensitivity: number;
+  /** Task J11: Accessibility options */
+  reduceMotion: boolean;
+  largeText: boolean;
+  colorblindHints: boolean;
+  /** Task F08 & F09: Camera shoulder side & 1st-person exposure lock EV */
+  cameraShoulder: 1 | -1;
+  exposureBias: number;
 }
 
 export interface TransitState {
@@ -61,13 +77,27 @@ export interface MapWaypoint {
   x: number;
   z: number;
   label: string;
+  category?: 'entrance' | 'photo' | 'platform' | 'landmark' | 'street';
+  route?: Pt2[];
+}
+
+export interface InspectedLandmark {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  usage: string;
+  era: string;
+  source: string;
+  photoTip: string;
+  heightMeters?: number;
 }
 
 export type AppScreen = 'title' | 'playing';
 export type ModalType = 'none' | 'new_journey' | 'saves' | 'settings' | 'map' | 'album';
 export type MapTabType = 'district' | 'hongkong';
 
-const STORAGE_SAVES_KEY = 'eason_hk_world_saves_v2';
+const STORAGE_SAVES_KEY = 'eason_hk_world_saves_v3';
+const LEGACY_SAVES_KEY = 'eason_hk_world_saves_v2';
 const STORAGE_SETTINGS_KEY = 'eason_hk_world_settings_v1';
 
 const INITIAL_HK_NOW = getHongKongNow();
@@ -102,39 +132,71 @@ export function hourToTimeOfDay(hour: number, solar: HKSolarTimes): TimeOfDay {
 }
 
 function loadInitialSettings(): GameSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
-    if (raw) {
-      return {
-        language: 'zh-HK',
-        filmGrain: true,
-        letterbox: true,
-        bloom: true,
-        cameraSensitivity: 1.0,
-        ...JSON.parse(raw),
-      };
-    }
-  } catch {
-    // ignore
-  }
-  return {
+  const defaults: GameSettings = {
     language: 'zh-HK',
     filmGrain: true,
     letterbox: true,
     bloom: true,
     cameraSensitivity: 1.0,
+    reduceMotion: false,
+    largeText: false,
+    colorblindHints: false,
+    cameraShoulder: 1,
+    exposureBias: 0,
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+    if (raw) {
+      return {
+        ...defaults,
+        ...JSON.parse(raw),
+      };
+    }
+  } catch {
+    // ignore corrupted settings cleanly
+  }
+  return defaults;
+}
+
+/** Task J11: Migrate legacy v2 saves cleanly to v3 & guard against corrupted JSON */
+function migrateSaveSlot(raw: unknown, idx: number): SaveSlot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<SaveSlot>;
+  if (!s.district || !DISTRICTS[s.district] || !Array.isArray(s.playerPosition) || s.playerPosition.length !== 3) {
+    return null;
+  }
+  const py = Number(s.playerPosition[1]) || 0;
+  return {
+    schemaVersion: 3,
+    slotId: typeof s.slotId === 'number' ? s.slotId : idx,
+    savedAt: typeof s.savedAt === 'string' ? s.savedAt : new Date().toLocaleString('zh-HK', { hour12: false }),
+    district: s.district,
+    spawnLabel: typeof s.spawnLabel === 'string' ? s.spawnLabel : DISTRICTS[s.district].name['zh-HK'],
+    timeOfDay: s.timeOfDay ?? 'sunset',
+    hourOfDay: typeof s.hourOfDay === 'number' && Number.isFinite(s.hourOfDay) ? s.hourOfDay : 17.5,
+    season: s.season ?? INITIAL_HK_NOW.season,
+    weather: s.weather ?? 'clear',
+    weatherSeed: typeof s.weatherSeed === 'number' ? s.weatherSeed : 20261224,
+    playerPosition: [Number(s.playerPosition[0]) || -149.6, py, Number(s.playerPosition[2]) || 24.2],
+    playerYaw: typeof s.playerYaw === 'number' && Number.isFinite(s.playerYaw) ? s.playerYaw : 0,
+    floorLayer: s.floorLayer ?? (py > 1.2 ? 'bridge' : 'ground'),
+    photoCount: typeof s.photoCount === 'number' ? s.photoCount : 0,
   };
 }
 
 function loadInitialSaves(): (SaveSlot | null)[] {
   try {
-    const raw = localStorage.getItem(STORAGE_SAVES_KEY);
+    const raw = localStorage.getItem(STORAGE_SAVES_KEY) ?? localStorage.getItem(LEGACY_SAVES_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length === 3) return parsed;
+      if (Array.isArray(parsed) && parsed.length === 3) {
+        const migrated = parsed.map((item, idx) => migrateSaveSlot(item, idx));
+        persistSaves(migrated);
+        return migrated;
+      }
     }
   } catch {
-    // ignore
+    // Corrupted save data falls back safely to empty slots (Task J11)
   }
   return [null, null, null];
 }
@@ -172,17 +234,21 @@ interface GameStore {
   hkDateString: string;
   solarInfo: HKSolarTimes;
   weather: WeatherType;
+  weatherSeed: number;
 
   // Player & Camera state
   cameraMode: CameraMode;
   playerPosition: [number, number, number];
   playerYaw: number;
+  floorLayer: FloorLayer;
   playerPosture: 'idle' | 'walk' | 'run' | 'jump' | 'sit';
+  walkPace: 'slow' | 'normal' | 'brisk';
   nearbySeatLabel: string | null;
   teleportNonce: number;
   nearbyLandmark: string | null;
   currentStreet: string | null;
   waypoint: MapWaypoint | null;
+  inspectedLandmark: InspectedLandmark | null;
 
   // Transit & toast & album
   transit: TransitState | null;
@@ -216,8 +282,12 @@ interface GameStore {
     landmark: string | null,
     street: string | null,
     posture?: 'idle' | 'walk' | 'run' | 'jump' | 'sit',
-    seatLabel?: string | null
+    seatLabel?: string | null,
+    floorLayer?: FloorLayer
   ) => void;
+  setWalkPace: (pace: 'slow' | 'normal' | 'brisk') => void;
+  toggleCameraShoulder: () => void;
+  setInspectedLandmark: (landmark: InspectedLandmark | null) => void;
   setWaypoint: (wp: MapWaypoint | null) => void;
   teleportInDistrict: (pos: [number, number, number], yaw: number, label?: string) => void;
   travelToDistrict: (to: DistrictId, mode: TransitMode) => void;
@@ -244,16 +314,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
   hkDateString: INITIAL_HK_NOW.dateString,
   solarInfo: INITIAL_SOLAR,
   weather: 'clear',
+  weatherSeed: 20261224,
 
   cameraMode: 'third',
   playerPosition: [-149.6, 0, 24.2],
   playerYaw: 0,
+  floorLayer: 'ground',
   playerPosture: 'idle',
+  walkPace: 'normal',
   nearbySeatLabel: null,
   teleportNonce: 0,
   nearbyLandmark: null,
   currentStreet: null,
   waypoint: null,
+  inspectedLandmark: null,
 
   transit: null,
   toastMessage: null,
@@ -281,6 +355,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const hour = presetToHour(preset.timeOfDay, st.solarInfo);
 
     const newSave: SaveSlot = {
+      schemaVersion: 3,
       slotId,
       savedAt: new Date().toLocaleString('zh-HK', { hour12: false }),
       district: preset.district,
@@ -289,8 +364,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hourOfDay: hour,
       season: st.season,
       weather: preset.weather,
+      weatherSeed: st.weatherSeed,
       playerPosition: preset.position,
       playerYaw: preset.yaw,
+      floorLayer: 'ground',
       photoCount: 0,
     };
     saves[slotId] = newSave;
@@ -308,6 +385,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       weather: preset.weather,
       playerPosition: preset.position,
       playerYaw: preset.yaw,
+      floorLayer: 'ground',
+      inspectedLandmark: null,
       teleportNonce: prev.teleportNonce + 1,
       cameraMode: 'third',
       photos: [],
@@ -338,8 +417,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       liveTimeSync: false,
       season: slot.season ?? prev.season,
       weather: slot.weather,
+      weatherSeed: slot.weatherSeed ?? prev.weatherSeed,
       playerPosition: slot.playerPosition,
       playerYaw: slot.playerYaw,
+      floorLayer: slot.floorLayer ?? (slot.playerPosition[1] > 1.2 ? 'bridge' : 'ground'),
+      inspectedLandmark: null,
       teleportNonce: prev.teleportNonce + 1,
     }));
   },
@@ -349,6 +431,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const lang = st.settings.language;
     const saves = [...st.saves];
     saves[slotId] = {
+      schemaVersion: 3,
       slotId,
       savedAt: new Date().toLocaleString('zh-HK', { hour12: false }),
       district: st.currentDistrict,
@@ -357,8 +440,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hourOfDay: st.hourOfDay,
       season: st.season,
       weather: st.weather,
+      weatherSeed: st.weatherSeed,
       playerPosition: st.playerPosition,
       playerYaw: st.playerYaw,
+      floorLayer: st.floorLayer,
       photoCount: st.photos.length,
     };
     persistSaves(saves);
@@ -426,10 +511,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
     nearbyLandmark,
     currentStreet,
     playerPosture = 'idle',
-    nearbySeatLabel = null
+    nearbySeatLabel = null,
+    floorLayer
   ) => {
-    set({ playerPosition, playerYaw, nearbyLandmark, currentStreet, playerPosture, nearbySeatLabel });
+    set((prev) => ({
+      playerPosition,
+      playerYaw,
+      nearbyLandmark,
+      currentStreet,
+      playerPosture,
+      nearbySeatLabel,
+      floorLayer: floorLayer ?? prev.floorLayer,
+    }));
   },
+
+  setWalkPace: (walkPace) => set({ walkPace }),
+
+  toggleCameraShoulder: () => {
+    const cur = get().settings.cameraShoulder;
+    get().updateSettings({ cameraShoulder: cur === 1 ? -1 : 1 });
+  },
+
+  setInspectedLandmark: (inspectedLandmark) => set({ inspectedLandmark }),
 
   setWaypoint: (waypoint) => set({ waypoint }),
 
@@ -438,6 +541,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       modal: 'none',
       playerPosition: pos,
       playerYaw: yaw,
+      floorLayer: pos[1] > 1.2 ? 'bridge' : 'ground',
+      inspectedLandmark: null,
       teleportNonce: prev.teleportNonce + 1,
     }));
     if (label) {
@@ -448,6 +553,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   travelToDistrict: (to, mode) => {
     const from = get().currentDistrict;
     if (from === to) return;
+    // Task A03: Strictly forbid teleporting/transiting to unopened districts
+    if (!DISTRICTS[to]?.isFull3D) return;
     set({
       modal: 'none',
       transit: { active: true, mode, from, to },
@@ -482,6 +589,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       id: `frame_${Date.now()}`,
       dataUrl,
       district: st.currentDistrict,
+      streetLabel: st.currentStreet || st.nearbyLandmark || DISTRICTS[st.currentDistrict].name[st.settings.language],
+      coordsXZ: [Math.round(st.playerPosition[0] * 10) / 10, Math.round(st.playerPosition[2] * 10) / 10],
+      focalLengthMm: st.cameraMode === 'first' ? 35 : 28,
+      exposureBias: st.settings.exposureBias,
       timeLabel: `${st.hkDateString} ${formatDecimalHour(st.hourOfDay)}`,
       season: st.season,
       weather: st.weather,

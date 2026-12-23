@@ -262,41 +262,41 @@ function makeKeyframes(solar: HKSolarTimes): SkyKeyframe[] {
       windows: 0.38,
       fogDensity: 0.0013,
     },
-    // Late Morning / Midday
+    // Late Morning / Midday (Task I01: crisp clear HK visibility, zero milky white washout!)
     {
       t: sr + 2.8,
-      skyTop: new THREE.Color('#1958a6'),
-      skyHorizon: new THREE.Color('#b6daf2'),
-      skyBottom: new THREE.Color('#5a7e99'),
-      fog: new THREE.Color('#aacde4'),
-      sun: new THREE.Color('#fff5e4'),
-      sunInt: 2.2,
-      hemiSky: new THREE.Color('#b4daf7'),
-      hemiGround: new THREE.Color('#42484f'),
-      hemiInt: 1.16,
-      waterBase: new THREE.Color('#12496b'),
-      waterHi: new THREE.Color('#c2e8fa'),
-      neon: 0.08,
+      skyTop: new THREE.Color('#134c96'),
+      skyHorizon: new THREE.Color('#97c4e6'),
+      skyBottom: new THREE.Color('#4a6e8c'),
+      fog: new THREE.Color('#8bb6d8'),
+      sun: new THREE.Color('#fff2de'),
+      sunInt: 2.35,
+      hemiSky: new THREE.Color('#8ec0e8'),
+      hemiGround: new THREE.Color('#3b4148'),
+      hemiInt: 0.78,
+      waterBase: new THREE.Color('#0f4466'),
+      waterHi: new THREE.Color('#b6e0f5'),
+      neon: 0.06,
       windows: 0.02,
-      fogDensity: 0.00056,
+      fogDensity: 0.00024,
     },
-    // Luminous Crisp Hong Kong Afternoon (15:00-15:45 — vivid harbour azure + gentle coastal warmth!)
+    // Luminous Crisp Hong Kong Afternoon (15:00-15:45 — clear Kowloon skyline & crisp white-wall detail!)
     {
       t: Math.max(sr + 4.5, ss - 1.9),
-      skyTop: new THREE.Color('#1e5fa8'),
-      skyHorizon: new THREE.Color('#c7dfee'),
-      skyBottom: new THREE.Color('#557082'),
-      fog: new THREE.Color('#b5cee0'),
-      sun: new THREE.Color('#ffebca'),
-      sunInt: 2.25,
-      hemiSky: new THREE.Color('#add2ed'),
-      hemiGround: new THREE.Color('#4d4b47'),
-      hemiInt: 1.24,
-      waterBase: new THREE.Color('#114768'),
-      waterHi: new THREE.Color('#f5dfb8'),
-      neon: 0.12,
+      skyTop: new THREE.Color('#17539c'),
+      skyHorizon: new THREE.Color('#aacae0'),
+      skyBottom: new THREE.Color('#4b667a'),
+      fog: new THREE.Color('#95b7d1'),
+      sun: new THREE.Color('#ffe8c2'),
+      sunInt: 2.35,
+      hemiSky: new THREE.Color('#92bee0'),
+      hemiGround: new THREE.Color('#444340'),
+      hemiInt: 0.82,
+      waterBase: new THREE.Color('#0e4263'),
+      waterHi: new THREE.Color('#f0d8b0'),
+      neon: 0.1,
       windows: 0.04,
-      fogDensity: 0.0006,
+      fogDensity: 0.00027,
     },
     // Golden-Violet Hong Kong Sunset (real today's HK sunset!)
     {
@@ -443,21 +443,23 @@ export function computeAtmosphereState(
   let cloudCoverage = season === 'spring' ? 0.56 : season === 'summer' ? 0.42 : 0.36;
 
   if (weather === 'overcast') {
-    skyTop.lerp(skyHorizon,.65);
-    skyTop.lerp(fogColor,.25);
-    hemiSky.lerp(skyHorizon,.37);
-    sunIntensity *= .18;
-    fogDensity *= 1.24;
-    cloudCoverage = 0.86;
+    skyTop.lerp(skyHorizon, 0.72);
+    skyTop.lerp(fogColor, 0.28);
+    fogColor.lerp(new THREE.Color('#8e9aa6'), 0.45);
+    hemiSky.lerp(skyHorizon, 0.42);
+    sunIntensity *= 0.22;
+    fogDensity = Math.max(fogDensity * 1.95, 0.00058);
+    cloudCoverage = 0.88;
   } else if (weather === 'damp') {
-    skyTop.lerp(skyHorizon,.27);
-    sunIntensity *= .82;
-    roadRoughness = .15;
-    roadMetalness = .38;
-    fogDensity *= 1.12;
+    skyTop.lerp(skyHorizon, 0.27);
+    sunIntensity *= 0.82;
+    roadRoughness = 0.15;
+    roadMetalness = 0.38;
+    fogDensity *= 1.35;
     cloudCoverage = 0.58;
   } else if (weather === 'mist') {
-    fogDensity *= 2.05;
+    fogColor.lerp(new THREE.Color('#a6bac8'), 0.45);
+    fogDensity = Math.max(fogDensity * 3.8, 0.00115);
     sunIntensity *= 0.72;
     roadRoughness = 0.26;
     roadMetalness = 0.36;

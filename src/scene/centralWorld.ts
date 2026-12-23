@@ -35,29 +35,53 @@ export interface PolyCollider {
 }
 
 export interface SeatSpot {
+  id: string;
   x: number;
   z: number;
   yaw: number; // Direction character faces when seated (-Z is yaw=0)
+  /** Multi-seat lateral offsets along bench axis (Task C07) */
+  seatOffsets: number[];
+  /** Preferred stand-up exit offsets [forward, lateral] relative to seat yaw; auto-fallbacks if blocked */
+  exitCandidates: [number, number][];
   label: LocalizedText;
 }
 
+const DEFAULT_SEAT_OFFSETS = [-0.62, 0, 0.62];
+const DEFAULT_EXITS: [number, number][] = [
+  [0.72, 0],
+  [0.68, 0.65],
+  [0.68, -0.65],
+  [0.1, 1.05],
+  [0.1, -1.05],
+];
+
+const mkSeat = (
+  id: string,
+  x: number,
+  z: number,
+  yaw: number,
+  label: LocalizedText,
+  seatOffsets = DEFAULT_SEAT_OFFSETS,
+  exitCandidates = DEFAULT_EXITS
+): SeatSpot => ({ id, x, z, yaw, seatOffsets, exitCandidates, label });
+
 export const CENTRAL_SEAT_SPOTS: SeatSpot[] = [
-  { x: -125.2, z: 15.6, yaw: Math.PI + 0.22, label: { 'zh-HK': '畢打街巴士站長椅', 'zh-CN': '毕打街巴士站长椅', en: 'Pedder St Bus Stop Bench' } },
-  { x: -174.8, z: 34.1, yaw: 0.22, label: { 'zh-HK': '置地廣場巴士站長椅', 'zh-CN': '置地广场巴士站长椅', en: 'Landmark Bus Stop Bench' } },
-  { x: 152.5, z: -514.2, yaw: -0.38, label: { 'zh-HK': '天星碼頭海濱木長椅', 'zh-CN': '天星码头海滨木长椅', en: 'Star Ferry Promenade Bench' } },
-  { x: 176.0, z: -504.2, yaw: -0.38, label: { 'zh-HK': '七號碼頭鐘樓前長椅', 'zh-CN': '七号码头钟楼前长椅', en: 'Pier 7 Clock Tower Bench' } },
-  { x: 238.0, z: -479.8, yaw: -0.38, label: { 'zh-HK': '中環碼頭海濱觀景椅', 'zh-CN': '中环码头海滨观景椅', en: 'Central Piers Plaza Bench' } },
-  { x: 256.0, z: -472.2, yaw: -0.38, label: { 'zh-HK': '海事博物館海傍長椅', 'zh-CN': '海事博物馆海傍长椅', en: 'Maritime Museum Harbour Bench' } },
+  mkSeat('bench_pedder_bus', -125.2, 15.6, Math.PI + 0.22, { 'zh-HK': '畢打街巴士站長椅', 'zh-CN': '毕打街巴士站长椅', en: 'Pedder St Bus Stop Bench' }),
+  mkSeat('bench_landmark_bus', -174.8, 34.1, 0.22, { 'zh-HK': '置地廣場巴士站長椅', 'zh-CN': '置地广场巴士站长椅', en: 'Landmark Bus Stop Bench' }),
+  mkSeat('bench_star_ferry', 152.5, -514.2, -0.38, { 'zh-HK': '天星碼頭海濱木長椅', 'zh-CN': '天星码头海滨木长椅', en: 'Star Ferry Promenade Bench' }),
+  mkSeat('bench_pier7_clock', 176.0, -504.2, -0.38, { 'zh-HK': '七號碼頭鐘樓前長椅', 'zh-CN': '七号码头钟楼前长椅', en: 'Pier 7 Clock Tower Bench' }),
+  mkSeat('bench_piers_plaza', 238.0, -479.8, -0.38, { 'zh-HK': '中環碼頭海濱觀景椅', 'zh-CN': '中环码头海滨观景椅', en: 'Central Piers Plaza Bench' }),
+  mkSeat('bench_maritime', 256.0, -472.2, -0.38, { 'zh-HK': '海事博物館海傍長椅', 'zh-CN': '海事博物馆海傍长椅', en: 'Maritime Museum Harbour Bench' }),
   // Exact Pier 9 & Pier 10 timber canopy benches synced to harbourfront.ts local (18/38/56, ±6.9)!
-  { x: 335.0, z: -416.6, yaw: 0.33, label: { 'zh-HK': '九號碼頭海景長椅', 'zh-CN': '九号码头海景长椅', en: 'Pier 9 Harbour Bench' } },
-  { x: 353.9, z: -423.1, yaw: 0.33, label: { 'zh-HK': '九號碼頭玻璃長廊長椅', 'zh-CN': '九号码头玻璃长廊长椅', en: 'Pier 9 Canopy Bench' } },
-  { x: 349.4, z: -436.2, yaw: 0.33, label: { 'zh-HK': '九號碼頭北側觀海椅', 'zh-CN': '九号码头北侧观海椅', en: 'Pier 9 North Harbour Bench' } },
-  { x: 380.7, z: -344.5, yaw: 0.33, label: { 'zh-HK': '十號碼頭海濱長椅', 'zh-CN': '十号码头海滨长椅', en: 'Pier 10 Harbour Bench' } },
-  { x: 64.5, z: -492.5, yaw: 0, label: { 'zh-HK': '維港海傍木長椅', 'zh-CN': '维港海傍木长椅', en: 'Harbour Promenade Bench' } },
-  { x: 92.0, z: -491.5, yaw: 0, label: { 'zh-HK': '海濱觀景長椅', 'zh-CN': '海滨观景长椅', en: 'Waterfront Bench' } },
-  { x: 236.0, z: -358.0, yaw: -0.65, label: { 'zh-HK': '摩天輪海濱廣場長椅', 'zh-CN': '摩天轮海滨广场长椅', en: 'Observation Wheel Bench' } },
-  { x: 204.2, z: 177.0, yaw: -Math.PI / 2, label: { 'zh-HK': '遮打花園水池石凳', 'zh-CN': '遮打花园水池石凳', en: 'Chater Garden Basin Ledge' } },
-  { x: 220.0, z: 177.0, yaw: Math.PI / 2, label: { 'zh-HK': '遮打花園石凳', 'zh-CN': '遮打花园石凳', en: 'Chater Garden Bench' } },
+  mkSeat('bench_pier9_1', 335.0, -416.6, 0.33, { 'zh-HK': '九號碼頭海景長椅', 'zh-CN': '九号码头海景长椅', en: 'Pier 9 Harbour Bench' }),
+  mkSeat('bench_pier9_2', 353.9, -423.1, 0.33, { 'zh-HK': '九號碼頭玻璃長廊長椅', 'zh-CN': '九号码头玻璃长廊长椅', en: 'Pier 9 Canopy Bench' }),
+  mkSeat('bench_pier9_3', 349.4, -436.2, 0.33, { 'zh-HK': '九號碼頭北側觀海椅', 'zh-CN': '九号码头北侧观海椅', en: 'Pier 9 North Harbour Bench' }),
+  mkSeat('bench_pier10_1', 380.7, -344.5, 0.33, { 'zh-HK': '十號碼頭海濱長椅', 'zh-CN': '十号码头海滨长椅', en: 'Pier 10 Harbour Bench' }),
+  mkSeat('bench_promenade_w', 64.5, -492.5, 0, { 'zh-HK': '維港海傍木長椅', 'zh-CN': '维港海傍木长椅', en: 'Harbour Promenade Bench' }),
+  mkSeat('bench_promenade_e', 92.0, -491.5, 0, { 'zh-HK': '海濱觀景長椅', 'zh-CN': '海滨观景长椅', en: 'Waterfront Bench' }),
+  mkSeat('bench_wheel_plaza', 236.0, -358.0, -0.65, { 'zh-HK': '摩天輪海濱廣場長椅', 'zh-CN': '摩天轮海滨广场长椅', en: 'Observation Wheel Bench' }),
+  mkSeat('bench_chater_w', 204.2, 177.0, -Math.PI / 2, { 'zh-HK': '遮打花園水池石凳', 'zh-CN': '遮打花园水池石凳', en: 'Chater Garden Basin Ledge' }),
+  mkSeat('bench_chater_e', 220.0, 177.0, Math.PI / 2, { 'zh-HK': '遮打花園石凳', 'zh-CN': '遮打花园石凳', en: 'Chater Garden Bench' }),
 ];
 
 export interface CentralCuratedSpot {
@@ -87,7 +111,7 @@ export const CENTRAL_CURATED_SPOTS: CentralCuratedSpot[] = [
     id: 'star_ferry',
     name: { 'zh-HK': '中環天星碼頭 · 七號碼頭', 'zh-CN': '中环天星码头 · 七号码头', en: 'Central Star Ferry Pier 7' },
     subtitle: { 'zh-HK': '愛德華復興鐘樓、晨星號天星小輪與海濱花崗岩長廊', 'zh-CN': '爱德华复兴钟楼、晨星号天星小轮与海滨花岗岩长廊', en: 'Edwardian Clock Tower, Morning Star Ferry & granite promenade' },
-    alternate: { x: 242, z: -482, yaw: 0.62, pitch: -0.06 },
+    alternate: { x: 224, z: -486, yaw: 0.56, pitch: -0.05 },
     x: 154, z: -506, yaw: -0.92, pitch: -0.06,
     color: '#2dd4bf',
   },
@@ -111,8 +135,8 @@ export const CENTRAL_CURATED_SPOTS: CentralCuratedSpot[] = [
     id: 'two_ifc',
     name: { 'zh-HK': '國際金融中心 (Two IFC)', 'zh-CN': '国际金融中心 (Two IFC)', en: 'Two IFC & Finance St' },
     subtitle: { 'zh-HK': '415.8 米中環最高摩天大樓腳下', 'zh-CN': '415.8 米中环最高摩天大楼脚下', en: 'Beneath the 415.8m Two IFC skyscraper' },
-    alternate: { x:38, z:-415, yaw:2.77, pitch:-.35 },
-    x: 53, z: -493, yaw: 2.86, pitch: -0.965,
+    alternate: { x: 38, z: -415, yaw: 2.77, pitch: -0.42 },
+    x: 53, z: -493, yaw: 2.86, pitch: -0.78,
     color: '#93c5fd',
   },
   {
@@ -694,17 +718,25 @@ export function buildCentralWorld(): CentralWorldHandles {
   }
 
   const majorRoadTex = loadPhotoRoadTexture('./textures/hk_asphalt.jpg', true);
+  // Task B03: Explicit tiered polygonOffset across road layers prevents low-angle & overhead Z-fighting
   const majorRoadMat = new THREE.MeshStandardMaterial({
     map: majorRoadTex,
     color: 0xced4dc,
     roughness: 0.36,
     metalness: 0.28,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   roadMaterials.push(majorRoadMat);
 
   if (majorGeos.length > 0) {
     const merged = mergeGeometries(majorGeos);
-    if (merged) root.add(new THREE.Mesh(merged, majorRoadMat));
+    if (merged) {
+      const m = new THREE.Mesh(merged, majorRoadMat);
+      m.renderOrder = 1;
+      root.add(m);
+    }
   }
 
   const secRoadTex = loadPhotoRoadTexture('./textures/hk_asphalt.jpg', false);
@@ -713,6 +745,9 @@ export function buildCentralWorld(): CentralWorldHandles {
     color: 0xbac0c9,
     roughness: 0.42,
     metalness: 0.22,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   roadMaterials.push(secRoadMat);
   if (secondaryGeos.length > 0) {
@@ -773,12 +808,19 @@ export function buildCentralWorld(): CentralWorldHandles {
   if (tramGeos.length > 0) {
     const mergedTrams = mergeGeometries(tramGeos);
     if (mergedTrams) {
-      root.add(
-        new THREE.Mesh(
-          mergedTrams,
-          new THREE.MeshStandardMaterial({ color: 0x9ca5af, metalness: 0.45, roughness: 0.32 })
-        )
+      const tm = new THREE.Mesh(
+        mergedTrams,
+        new THREE.MeshStandardMaterial({
+          color: 0x9ca5af,
+          metalness: 0.45,
+          roughness: 0.32,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        })
       );
+      tm.renderOrder = 2;
+      root.add(tm);
     }
   }
 
@@ -907,8 +949,8 @@ export function buildCentralWorld(): CentralWorldHandles {
     [1504, 245, 65],    // Central Plaza
     [1288, 835, 50],    // Hopewell Centre
   ];
-  for (const [x, north, w, h, d] of HK_ISLAND_BUILDINGS) {
-    const z = north - 332, a = w / 2, b = d / 2;
+  for (const [x, z, w, h, d] of HK_ISLAND_BUILDINGS) {
+    const a = w / 2, b = d / 2;
     if (x + a >= -465 && x - a <= 450 && z - b <= 460) continue;
     if (outerHeroExclusions.some(([hx, hz, hr]) => Math.hypot(x - hx, z - hz) < hr)) continue;
     const ring: Pt2[] = [[x - a, z - b], [x + a, z - b], [x + a, z + b], [x - a, z + b]];
