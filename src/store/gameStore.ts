@@ -57,10 +57,11 @@ export interface GameSettings {
   letterbox: boolean;
   bloom: boolean;
   cameraSensitivity: number;
-  /** Task J11: Accessibility options */
+  /** Task J11 & H05: Accessibility & Empty-City photography toggle */
   reduceMotion: boolean;
   largeText: boolean;
   colorblindHints: boolean;
+  emptyCityMode: boolean;
   /** Task F08 & F09: Camera shoulder side & 1st-person exposure lock EV */
   cameraShoulder: 1 | -1;
   exposureBias: number;
@@ -141,6 +142,7 @@ function loadInitialSettings(): GameSettings {
     reduceMotion: false,
     largeText: false,
     colorblindHints: false,
+    emptyCityMode: false,
     cameraShoulder: 1,
     exposureBias: 0,
   };

@@ -12,6 +12,8 @@ import {
   loadPhotoRoadTexture,
 } from './textures';
 import { buildCentralStreetProps } from './hkStreetProps';
+import { buildCentralTraffic } from './hkTraffic';
+import { buildCentralCrowd } from './hkCrowd';
 import {
   BuildingStyle,
   CENTRAL_BUILDINGS,
@@ -639,7 +641,17 @@ export interface CentralWorldHandles {
   roadMaterials: THREE.MeshStandardMaterial[];
   foliageMaterials: THREE.MeshStandardMaterial[];
   lampLights: THREE.PointLight[];
-  update: (dt: number, elapsed: number, neonStrength: number, season: SeasonType, hourOfDay?: number) => void;
+  update: (
+    dt: number,
+    elapsed: number,
+    neonStrength: number,
+    season: SeasonType,
+    hourOfDay?: number,
+    isRaining?: boolean,
+    playerX?: number,
+    playerZ?: number,
+    emptyCity?: boolean
+  ) => void;
 }
 
 export function buildCentralWorld(): CentralWorldHandles {
@@ -1161,9 +1173,17 @@ export function buildCentralWorld(): CentralWorldHandles {
       rotor.add(pod);
     }
 
-    // Sleek modern glass boarding pavilion beneath the wheel
+    // Sleek modern glass boarding pavilion, ticket kiosk & queue barrier beneath the wheel (Task E12)
     details.box(wx, 1.9, wz, 26.5, 3.6, 13.2, 0x3b5460, 0.25, 'glass');
     details.box(wx, 3.85, wz, 28.4, 0.36, 14.8, 0xe8e9eb, 0.25);
+    // Ticket booth kiosk & stanchion queue rail at wheel plaza entrance
+    details.box(wx - 16.2, 1.5, wz + 11.8, 4.4, 2.9, 3.2, 0x26323e, 0.25);
+    details.box(wx - 16.2, 3.05, wz + 11.8, 5.1, 0.22, 3.9, 0xd9a760, 0.25);
+    block(wx - 16.2, wz + 11.8, 4.5, 3.3, 0.25, colliders);
+    for (let q = -2; q <= 2; q++) {
+      details.box(wx - 8 + q * 2.4, 0.55, wz + 13.2, 0.08, 1.05, 0.08, 0xbac3ce, 0.25);
+    }
+    details.box(wx - 8, 0.96, wz + 13.2, 10.2, 0.06, 0.06, 0xbac3ce, 0.25);
     wheelGroup.add(rotor);
     wheelGroup.position.set(wx, 0, wz);
     wheelGroup.rotation.y = 0.25;
@@ -1250,6 +1270,8 @@ export function buildCentralWorld(): CentralWorldHandles {
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       poleInst.setMatrixAt(idx, dummy.matrix);
+      // Task C01: Register solid lamp column collider so players slide around poles instead of walking through!
+      block(lx, lz, 0.28, 0.28, 0, colliders);
 
       dummy.position.set(lx, 6.9+ground(lx,lz), lz);
       dummy.updateMatrix();
@@ -1274,6 +1296,12 @@ export function buildCentralWorld(): CentralWorldHandles {
   );
   root.add(panorama.group);
 
+  // Tasks G09, G10, G12 & H01-H05: Living Central HK Traffic (Trams, Buses, Red Taxis) & Commuter-Tide Crowd
+  const traffic = buildCentralTraffic(neonMaterials);
+  root.add(traffic.group);
+  const crowd = buildCentralCrowd(44);
+  root.add(crowd.group);
+
   root.traverse(o=>{
     if(o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh)){
       o.receiveShadow=true;
@@ -1288,10 +1316,23 @@ export function buildCentralWorld(): CentralWorldHandles {
     winter: new THREE.Color('#27403e'),
   };
 
-  const update = (dt: number, elapsed: number, neonStrength: number, season: SeasonType, hourOfDay = 17.5) => {
+  const update = (
+    dt: number,
+    elapsed: number,
+    neonStrength: number,
+    season: SeasonType,
+    hourOfDay = 17.5,
+    isRaining = false,
+    playerX = 0,
+    playerZ = 0,
+    emptyCity = false
+  ) => {
     streetProps.update(elapsed);
     harbourfront.update(elapsed, hourOfDay, neonStrength);
     panorama.update(elapsed, neonStrength, season);
+    traffic.group.visible = !emptyCity;
+    if (!emptyCity) traffic.update(dt, elapsed, neonStrength > 0.4, isRaining);
+    crowd.update(dt, elapsed, hourOfDay, isRaining, playerX, playerZ, emptyCity);
     // Smoothly turn the real Hong Kong Observation Wheel!
     if (wheelRotor) {
       wheelRotor.rotation.z = elapsed * 0.036;

@@ -497,7 +497,19 @@ export class RainSystem {
       let y = this.positions[idx + 1] - this.speeds[i] * dt * speedMul;
       let z = this.positions[idx + 2];
 
-      if (y < 0 || Math.abs(x - centerX) > 75 || Math.abs(z - centerZ) > 75) {
+      // Task I07: Canopy shelter rain mask (footbridge roof & Pier 7/9 covered canopies block falling drops)
+      const underBridgeCanopy = Math.abs(x - 83.2) < 3.4 && z > -506 && z < -414 && y < 6.4;
+      const underPier9Canopy = x > 314 && x < 336 && z > -460 && z < -392 && y < 5.2;
+      const underPier7Canopy = x > 142 && x < 168 && z > -526 && z < -496 && y < 6.2;
+
+      if (
+        y < 0 ||
+        underBridgeCanopy ||
+        underPier9Canopy ||
+        underPier7Canopy ||
+        Math.abs(x - centerX) > 75 ||
+        Math.abs(z - centerZ) > 75
+      ) {
         x = centerX + (Math.random() - 0.5) * 135;
         y = 26 + Math.random() * 20;
         z = centerZ + (Math.random() - 0.5) * 135;

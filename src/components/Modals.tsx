@@ -539,6 +539,11 @@ export const SettingsModal: React.FC = () => {
         checked={settings.colorblindHints}
         onToggle={() => updateSettings({ colorblindHints: !settings.colorblindHints })}
       />
+      <ToggleRow
+        label={lang === 'en' ? 'Empty-City Mode (Hide Crowds & Traffic)' : '空城攝影模式（隱藏行人與車流）'}
+        checked={settings.emptyCityMode}
+        onToggle={() => updateSettings({ emptyCityMode: !settings.emptyCityMode })}
+      />
 
       {/* Camera Sensitivity */}
       <div style={{ paddingTop: 16 }}>

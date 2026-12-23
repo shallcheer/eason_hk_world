@@ -5,15 +5,70 @@ import { GameHUD } from './components/GameHUD';
 import { PocketPhone } from './components/PocketPhone';
 import { StoryVenueModal } from './components/StoryVenueModal';
 import { DirectorOverlay } from './components/DirectorOverlay';
+import { TransitRideModal } from './components/TransitRideModal';
 import { HongKongMapModal } from './components/HongKongMapModal';
 import { TransitOverlay } from './components/TransitOverlay';
 import { AlbumModal, NewJourneyModal, SaveSlotsModal, SettingsModal } from './components/Modals';
 import { useGameStore } from './store/gameStore';
 import { useDirectorStore } from './store/directorStore';
+import { useStoryStore } from './store/storyStore';
+
+/** Task J13: Release-safe Error Boundary with clean one-click recovery */
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { errorMessage: string | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { errorMessage: null };
+  }
+  static getDerivedStateFromError(err: Error) {
+    return { errorMessage: err?.message || '未知顯示異常' };
+  }
+  render() {
+    if (this.state.errorMessage) {
+      return (
+        <div
+          style={{
+            width: '100vw',
+            height: '100vh',
+            background: '#06090e',
+            color: '#f4efe6',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 14,
+            padding: 24,
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 18, color: '#f8d493' }}>浮城十載 · 畫面恢復入口</div>
+          <div style={{ fontSize: 12.5, color: '#94a3b8', maxWidth: 460 }}>{this.state.errorMessage}</div>
+          <button
+            onClick={() => this.setState({ errorMessage: null })}
+            style={{
+              padding: '8px 18px',
+              borderRadius: 8,
+              border: '1px solid #d9a760',
+              background: 'rgba(217,167,96,0.22)',
+              color: '#fde68a',
+              cursor: 'pointer',
+            }}
+          >
+            重試恢復畫面
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export const App: React.FC = () => {
   const { screen, modal, settings } = useGameStore();
   const { directorOpen, hideWorldHudInDirector } = useDirectorStore();
+  const { rideModalOpen, setRideModalOpen } = useStoryStore();
 
   const [cleanView, setCleanView] = React.useState(false);
   const suppressHud = cleanView || (directorOpen && hideWorldHudInDirector);
@@ -33,6 +88,7 @@ export const App: React.FC = () => {
   }, [screen, modal]);
 
   return (
+    <AppErrorBoundary>
     <div
       style={{
         position: 'relative',
@@ -86,6 +142,9 @@ export const App: React.FC = () => {
       {/* Story Timeline & Interactive Central Venues (Tasks J01-J07) */}
       {screen === 'playing' && <StoryVenueModal />}
 
+      {/* Interactive Red Taxi / Tram / Bus / Ferry Ride Modal (Tasks G06-G11, M09) */}
+      {screen === 'playing' && <TransitRideModal open={rideModalOpen} onClose={() => setRideModalOpen(false)} />}
+
       {/* Cinema Director, 24fps Replay & Safe-Frame Studio (Tasks O01-O09) */}
       {screen === 'playing' && <DirectorOverlay />}
 
@@ -99,6 +158,7 @@ export const App: React.FC = () => {
       {/* Cinematic Transit Cutscene Overlay */}
       <TransitOverlay />
     </div>
+    </AppErrorBoundary>
   );
 };
 

@@ -244,6 +244,20 @@ export const HongKongCanvas: React.FC = () => {
     let lastTeleportNonce = initial.teleportNonce;
     let lastCaptureCount = initial.captureRequested;
     let recordAccum = 0;
+    // Task I07: Gradual surface wetness drying after rain stops
+    let roadWetness = initial.weather === 'rain' || initial.weather === 'storm' ? 1 : initial.weather === 'damp' ? 0.55 : 0;
+
+    // Task J13: Graceful WebGL context-loss recovery listeners
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      useGameStore.getState().showToast('圖形上下文暫時中斷，正在自動恢復中環 3D 場景…');
+    };
+    const onContextRestored = () => {
+      useGameStore.getState().showToast('3D 圖形上下文已恢復');
+      renderer.shadowMap.needsUpdate = true;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const pivotVec = new THREE.Vector3();
     const camDirVec = new THREE.Vector3();
@@ -389,6 +403,10 @@ export const HongKongCanvas: React.FC = () => {
           return;
         }
         const story = useStoryStore.getState();
+        if (story.rideModalOpen) {
+          story.setRideModalOpen(false);
+          return;
+        }
         if (story.activeVenueModal) {
           story.setActiveVenueModal(null);
           return;
@@ -422,6 +440,11 @@ export const HongKongCanvas: React.FC = () => {
       }
       if (code === 'KeyO' && !e.repeat && st.modal === 'none') {
         useDirectorStore.getState().toggleDirector();
+        return;
+      }
+      if (code === 'KeyT' && !e.repeat && st.modal === 'none') {
+        const s = useStoryStore.getState();
+        s.setRideModalOpen(!s.rideModalOpen);
         return;
       }
 
@@ -774,9 +797,15 @@ export const HongKongCanvas: React.FC = () => {
         const targetInt = lampBaseIntensities[i] * (0.14 + 0.86 * nightOn) * budgetWeight;
         l.intensity = THREE.MathUtils.lerp(l.intensity, targetInt, lerpRate);
       }
+      // Task I07: Gradual post-rain drying (so roads stay glistening after rain and dry smoothly over ~20s)
+      const targetWet = st.weather === 'storm' || st.weather === 'rain' ? 1.0 : st.weather === 'damp' ? 0.55 : 0.0;
+      const wetRate = targetWet > roadWetness ? dt * 0.65 : dt * 0.05;
+      roadWetness = THREE.MathUtils.lerp(roadWetness, targetWet, Math.min(1, wetRate));
+      const effRoadRough = THREE.MathUtils.lerp(atmo.roadRoughness, 0.16, roadWetness * 0.72);
+      const effRoadMetal = THREE.MathUtils.lerp(atmo.roadMetalness, 0.34, roadWetness * 0.65);
       for (const m of world.roadMaterials) {
-        m.roughness = THREE.MathUtils.lerp(m.roughness, atmo.roadRoughness, lerpRate);
-        m.metalness = THREE.MathUtils.lerp(m.metalness, atmo.roadMetalness, lerpRate);
+        m.roughness = THREE.MathUtils.lerp(m.roughness, effRoadRough, lerpRate);
+        m.metalness = THREE.MathUtils.lerp(m.metalness, effRoadMetal, lerpRate);
       }
 
       bloomPass.strength = st.settings.bloom
@@ -800,8 +829,19 @@ export const HongKongCanvas: React.FC = () => {
         waypointBeam.visible = false;
       }
 
-      // 2. Update World & Rain
-      world.update(dt, elapsed, atmo.neonStrength, st.season, st.hourOfDay);
+      // 2. Update World (Traffic, Crowd Tide, Wheel, Signals) & Canopy-Masked Rain
+      const worldRaining = st.weather === 'rain' || st.weather === 'storm';
+      world.update(
+        dt,
+        elapsed,
+        atmo.neonStrength,
+        st.season,
+        effectiveHour,
+        worldRaining,
+        playerPos.x,
+        playerPos.z,
+        st.settings.emptyCityMode
+      );
       const rainCenterX = st.screen === 'title' ? 85 : playerPos.x;
       const rainCenterZ = st.screen === 'title' ? -470 : playerPos.z;
       rain.lines.position.y = st.screen === 'playing' ? playerPos.y : 0;
@@ -1251,6 +1291,8 @@ export const HongKongCanvas: React.FC = () => {
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('wheel', onWheel);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       const resources = new Set<THREE.Material | THREE.Texture | THREE.BufferGeometry>();
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {

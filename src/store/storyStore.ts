@@ -53,11 +53,13 @@ interface StoryState {
 
   // UI & proximity state
   activeVenueModal: VenueModalId;
+  rideModalOpen: boolean;
   nearbyVenueId: Exclude<VenueModalId, null | 'story_hub'> | null;
   nearbyGateId: string | null;
 
   // Actions
   setActiveVenueModal: (modal: VenueModalId) => void;
+  setRideModalOpen: (open: boolean) => void;
   setNearbyVenueId: (id: Exclude<VenueModalId, null | 'story_hub'> | null) => void;
   setNearbyGateId: (id: string | null) => void;
   enterStoryChapter: (chapterId: string) => void;
@@ -159,10 +161,12 @@ export const useStoryStore = create<StoryState>((set, get) => {
     ambushPhotoReviewed: Boolean(persisted.ambushPhotoReviewed),
 
     activeVenueModal: null,
+    rideModalOpen: false,
     nearbyVenueId: null,
     nearbyGateId: null,
 
     setActiveVenueModal: (activeVenueModal) => set({ activeVenueModal }),
+    setRideModalOpen: (rideModalOpen) => set({ rideModalOpen }),
     setNearbyVenueId: (nearbyVenueId) => set({ nearbyVenueId }),
     setNearbyGateId: (nearbyGateId) => set({ nearbyGateId }),
 

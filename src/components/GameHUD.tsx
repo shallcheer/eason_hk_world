@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BookOpen,
   Camera,
+  Car,
   Clapperboard,
   Clock,
   Cloud,
@@ -106,7 +107,7 @@ export const GameHUD: React.FC = () => {
 
   const [showAtmoPanel, setShowAtmoPanel] = React.useState(false);
   const { phoneOpen, togglePhone, soundMuted, toggleSoundMute, balance, activeMtrTrip, tapMtrGate, tapFerryOrOther, tapTramExit, tapBusFare } = usePhonePayStore();
-  const { nearbyVenueId, nearbyGateId, setActiveVenueModal, storyClockActive, storyDateLabel } = useStoryStore();
+  const { nearbyVenueId, nearbyGateId, setActiveVenueModal, setRideModalOpen, rideModalOpen, storyClockActive, storyDateLabel } = useStoryStore();
   const { directorOpen, toggleDirector } = useDirectorStore();
 
   const lang = settings.language;
@@ -447,6 +448,12 @@ export const GameHUD: React.FC = () => {
               accent={phoneOpen}
               label={lang === 'en' ? `Phone [P]` : `手機 [P] · $${Math.round(balance)}`}
               onClick={() => togglePhone()}
+            />
+            <HudButton
+              icon={<Car size={13} />}
+              accent={rideModalOpen}
+              label={lang === 'en' ? 'Ride [T]' : '截車 [T]'}
+              onClick={() => setRideModalOpen(!rideModalOpen)}
             />
             <HudButton
               icon={<BookOpen size={13} />}
