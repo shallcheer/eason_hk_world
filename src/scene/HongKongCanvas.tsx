@@ -27,6 +27,7 @@ import { computeWalkingRoute, distanceToRoute } from './navigation';
 import { usePhonePayStore } from '../store/phonePayStore';
 import { useStoryStore } from '../store/storyStore';
 import { useDirectorStore, lensMmToVerticalFov } from '../store/directorStore';
+import { livePerfTelemetryRef } from '../components/QaPerfInspector';
 import { CENTRAL_STORY_VENUES, WORLD_TRANSIT_GATES } from '../data/storyTimeline';
 import { hkSoundscape } from '../audio/hkSoundscape';
 
@@ -619,16 +620,61 @@ export const HongKongCanvas: React.FC = () => {
     const viewpoints = CENTRAL_CURATED_SPOTS.flatMap((p) => (p.alternate ? [p, p.alternate] : [p]));
     const clock = new THREE.Clock();
     let syncTimer = 0;
+    let perfTimer = 0;
+    const frameMsRing: number[] = [];
+    const greyboxMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.86, metalness: 0.05 });
+    let lastAppliedTier: string = '';
     let animId = 0;
     const smoothLookAt = new THREE.Vector3(-149.6, 2, 0);
     const sunDirVec = new THREE.Vector3();
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const rawDt = clock.getDelta();
+      const dt = Math.min(rawDt, 0.05);
       const elapsed = clock.getElapsedTime();
 
       const st = useGameStore.getState();
+
+      // Task I09 & B10: Live Dual-Machine Quality Preset (Mac Lite vs High) + Clay Greybox / Wireframe QA modes
+      if (st.settings.qualityTier !== lastAppliedTier) {
+        lastAppliedTier = st.settings.qualityTier;
+        const w = container.clientWidth || window.innerWidth;
+        const h = container.clientHeight || window.innerHeight;
+        const pr = st.settings.qualityTier === 'mac_lite' ? Math.min(1.0, window.devicePixelRatio || 1) : ratio(w, h);
+        renderer.setPixelRatio(pr);
+        composer.setPixelRatio(pr);
+      }
+      if (st.settings.qaGreyboxMode || st.settings.qaWireframeMode) {
+        greyboxMat.wireframe = st.settings.qaWireframeMode;
+        scene.overrideMaterial = greyboxMat;
+      } else if (scene.overrideMaterial) {
+        scene.overrideMaterial = null;
+      }
+
+      // Rolling 120-frame P95 benchmark telemetry (Tasks I08, I09)
+      const frameMs = Math.max(1, rawDt * 1000);
+      frameMsRing.push(frameMs);
+      if (frameMsRing.length > 120) frameMsRing.shift();
+      perfTimer += dt;
+      if (perfTimer >= 0.4 && frameMsRing.length > 0) {
+        perfTimer = 0;
+        const sorted = [...frameMsRing].sort((a, b) => a - b);
+        const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+        const avg = frameMsRing.reduce((acc, v) => acc + v, 0) / frameMsRing.length;
+        const perfMem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+        livePerfTelemetryRef.current = {
+          fps: Math.round(1000 / Math.max(1, avg)),
+          p95Ms: Math.round(p95 * 10) / 10,
+          avgMs: Math.round(avg * 10) / 10,
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          pixelRatio: renderer.getPixelRatio(),
+          jsHeapMb: perfMem ? Math.round(perfMem.usedJSHeapSize / (1024 * 1024)) : null,
+        };
+      }
 
       // Sync spawn when entering playing screen or teleporting from GTA Map
       if (st.screen !== lastScreen || st.teleportNonce !== lastTeleportNonce) {
@@ -1314,6 +1360,7 @@ export const HongKongCanvas: React.FC = () => {
         }
       });
       resources.forEach((o) => o.dispose());
+      greyboxMat.dispose();
       sunLight.shadow.dispose();
       bloomPass.dispose();
       composer.dispose();

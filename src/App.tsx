@@ -6,6 +6,7 @@ import { PocketPhone } from './components/PocketPhone';
 import { StoryVenueModal } from './components/StoryVenueModal';
 import { DirectorOverlay } from './components/DirectorOverlay';
 import { TransitRideModal } from './components/TransitRideModal';
+import { QaPerfInspector } from './components/QaPerfInspector';
 import { HongKongMapModal } from './components/HongKongMapModal';
 import { TransitOverlay } from './components/TransitOverlay';
 import { AlbumModal, NewJourneyModal, SaveSlotsModal, SettingsModal } from './components/Modals';
@@ -71,13 +72,32 @@ export const App: React.FC = () => {
   const { rideModalOpen, setRideModalOpen } = useStoryStore();
 
   const [cleanView, setCleanView] = React.useState(false);
+  const [qaOpen, setQaOpen] = React.useState(false);
+  const [isOffline, setIsOffline] = React.useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const suppressHud = cleanView || (directorOpen && hideWorldHudInDirector);
+
+  React.useEffect(() => {
+    const onOff = () => setIsOffline(true);
+    const onOn = () => setIsOffline(false);
+    window.addEventListener('offline', onOff);
+    window.addEventListener('online', onOn);
+    return () => {
+      window.removeEventListener('offline', onOff);
+      window.removeEventListener('online', onOn);
+    };
+  }, []);
+
   React.useEffect(() => {
     if (screen !== 'playing') {
       setCleanView(false);
       return;
     }
     const onKey = (event: KeyboardEvent) => {
+      if (event.code === 'F9' && !event.repeat) {
+        event.preventDefault();
+        setQaOpen((v) => !v);
+        return;
+      }
       if (event.code === 'KeyH' && !event.repeat && !event.metaKey && !event.ctrlKey &&
           modal === 'none' && !(event.target instanceof HTMLInputElement)) {
         setCleanView(value => !value);
@@ -145,8 +165,32 @@ export const App: React.FC = () => {
       {/* Interactive Red Taxi / Tram / Bus / Ferry Ride Modal (Tasks G06-G11, M09) */}
       {screen === 'playing' && <TransitRideModal open={rideModalOpen} onClose={() => setRideModalOpen(false)} />}
 
-      {/* Cinema Director, 24fps Replay & Safe-Frame Studio (Tasks O01-O09) */}
+      {/* Cinema Director, 24fps Replay & Safe-Frame Studio (Tasks O01-O09, P01-P03) */}
       {screen === 'playing' && <DirectorOverlay />}
+
+      {/* Dual-Machine Benchmark, Ground QA & Live Evidence Recorder [F9] (Tasks B10, I08, I09, L07) */}
+      {screen === 'playing' && <QaPerfInspector open={qaOpen} onClose={() => setQaOpen(false)} />}
+
+      {/* Task I10: Resilient Offline / Slow-Cache Recovery Banner */}
+      {isOffline && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 8,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 90,
+            padding: '6px 14px',
+            borderRadius: 999,
+            background: 'rgba(120, 53, 15, 0.92)',
+            border: '1px solid #fbbf24',
+            color: '#fef3c7',
+            fontSize: 11.5,
+          }}
+        >
+          目前處於離線快取模式 · 本地存檔與中環實景可繼續使用
+        </div>
+      )}
 
       {/* Interactive Modals */}
       {modal === 'new_journey' && <NewJourneyModal />}

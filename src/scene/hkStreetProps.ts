@@ -265,16 +265,33 @@ export function buildCentralStreetProps(
   addHKBusStop(46.0, -482.0, 0.0, '中環天星碼頭', 'Central Ferry Piers', '2 · 15 · 722 · H1');
 
   // ========================
-  // 3. REAL HONG KONG TRAM STOP PLATFORM (德輔道中 畢打街電車站)
+  // 3. REAL HONG KONG TRAM STOP PLATFORM (Task B06: Aligned to Des Voeux Rd C tramway with ramps, safety strip & entry gates)
   // ========================
   {
     const g = new THREE.Group();
     const island = new THREE.Mesh(
-      new THREE.BoxGeometry(10.5, 0.24, 1.75),
+      new THREE.BoxGeometry(11.6, 0.24, 1.82),
       new THREE.MeshStandardMaterial({ color: 0x565c66, roughness: 0.72 })
     );
     island.position.y = 0.12;
     g.add(island);
+    // Yellow platform edge tactile safety strips along both track-facing edges & sloped entry ramps at both ends
+    const edgeYellowMat = new THREE.MeshStandardMaterial({ color: 0xf3bd36, roughness: 0.78 });
+    for (const sz of [-0.78, 0.78]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.025, 0.22), edgeYellowMat);
+      strip.position.set(0, 0.245, sz);
+      g.add(strip);
+    }
+    for (const ex of [-6.35, 6.35]) {
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 1.78), new THREE.MeshStandardMaterial({ color: 0x646b75, roughness: 0.75 }));
+      ramp.position.set(ex, 0.07, 0);
+      ramp.rotation.z = ex < 0 ? 0.18 : -0.18;
+      g.add(ramp);
+    }
+    // Protective stainless railing along rear half leaving clear front/rear tram door boarding bays
+    const rearRail = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.05, 0.05), silverSteelMat);
+    rearRail.position.set(0, 0.98, -0.82);
+    g.add(rearRail);
 
     const roof = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.14, 1.65), hkGreenMat);
     roof.position.y = 2.95;
@@ -480,7 +497,7 @@ export function buildCentralStreetProps(
   }
 
   // ========================
-  // 5. PEDDER ST × DES VOEUX RD C ROAD MARKINGS (Task B03: polygonOffset + single non-flickering layer)
+  // 5. PEDDER ST × DES VOEUX RD C ROAD MARKINGS (Tasks B03, B04, B05, B08: stop lines, tactile mats, LOOK LEFT/RIGHT, refuge island & drainage gullies!)
   // ========================
   const crossingPaint = new THREE.MeshStandardMaterial({
     color: 0xf3bd36,
@@ -490,6 +507,45 @@ export function buildCentralStreetProps(
     polygonOffsetUnits: -4,
     depthWrite: false,
   });
+  const whiteLineMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.84,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    depthWrite: false,
+  });
+  const tactileMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.72 });
+  const gullyMat = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.62, metalness: 0.65 });
+
+  const makeLookStencilMat = (zh: string, en: string) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 128);
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px "Noto Sans TC", sans-serif';
+    ctx.fillText(zh, 128, 42);
+    ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.fillText(en, 128, 94);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshStandardMaterial({
+      map: tex,
+      transparent: true,
+      roughness: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+      depthWrite: false,
+    });
+  };
+  const lookLeftMat = makeLookStencilMat('← 望 左', 'LOOK LEFT');
+  const lookRightMat = makeLookStencilMat('望 右 →', 'LOOK RIGHT');
+
   const addSignalCrossing = (x: number, z: number, rotY: number, width = 7.4) => {
     const zg = new THREE.Group();
     const count = Math.max(4, Math.floor(width / 1.1));
@@ -505,6 +561,40 @@ export function buildCentralStreetProps(
         stud.position.set(offset,.096,1.68*k);zg.add(stud);
       }
     }
+    // Task B04: Crisp white vehicle stop line set 2.4m back from pedestrian crossing (never overlaps stripes!)
+    const stopLine = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.46, 0.36), whiteLineMat);
+    stopLine.rotation.x = -Math.PI / 2;
+    stopLine.position.set(-width * 0.24, 0.096, 3.9);
+    stopLine.renderOrder = 3;
+    zg.add(stopLine);
+
+    // Task B05: Kerbside yellow tactile blister paving pads, dropped-kerb ramps & "望左 LOOK LEFT / 望右 LOOK RIGHT" markings at both ends
+    for (const side of [-1, 1]) {
+      const endX = side * (width * 0.5 + 0.65);
+      const tactile = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.025, 2.8), tactileMat);
+      tactile.position.set(endX, 0.055, 0);
+      zg.add(tactile);
+      const lookPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 0.85), side < 0 ? lookRightMat : lookLeftMat);
+      lookPlane.rotation.x = -Math.PI / 2;
+      lookPlane.rotation.z = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+      lookPlane.position.set(side * (width * 0.5 - 0.9), 0.097, 0);
+      lookPlane.renderOrder = 3;
+      zg.add(lookPlane);
+    }
+
+    // Task B04: Central pedestrian refuge island with illuminated HK yellow Keep-Left bollard on wide (>12m) crossings
+    if (width >= 12) {
+      const refuge = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 3.4), new THREE.MeshStandardMaterial({ color: 0x767c84, roughness: 0.78 }));
+      refuge.position.set(0, 0.06, 0);
+      zg.add(refuge);
+      const keepLeft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.2, 0.86, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.45 })
+      );
+      keepLeft.position.set(0, 0.55, 1.45);
+      zg.add(keepLeft);
+    }
+
     zg.position.set(x, 0, z);
     zg.rotation.y = rotY;
     group.add(zg);
@@ -513,6 +603,23 @@ export function buildCentralStreetProps(
   for (const sign of [-1,1]) {
     addSignalCrossing(...corner(0, 8.4*sign), axis, 18);
     addSignalCrossing(...corner(10.6*sign, 0), axis-Math.PI/2, 7.8);
+  }
+
+  // Task B08: Kerbside cast-iron storm drainage gullies (雨水箅) & flush utility manholes (沙井蓋) at street low points (clear of tactile mats)
+  for (const [gx, gz, gRot] of [
+    [...corner(-13.5, 4.6), axis],
+    [...corner(13.5, -4.6), axis],
+    [54.5, -482.5, 0],
+    [138.0, -498.5, -0.25],
+    [-154.0, -42.0, 0.1],
+  ] as [number, number, number][]) {
+    const gully = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.025, 0.42), gullyMat);
+    gully.position.set(gx, 0.068, gz);
+    gully.rotation.y = gRot;
+    group.add(gully);
+    const manhole = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.02, 16), gullyMat);
+    manhole.position.set(gx + 1.8, 0.065, gz + 0.9);
+    group.add(manhole);
   }
 
   // Classic Hong Kong Silver Sidewalk Pedestrian Guardrails around the hero junction

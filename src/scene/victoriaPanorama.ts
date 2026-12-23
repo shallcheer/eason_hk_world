@@ -268,9 +268,23 @@ export function buildVictoriaHarbourPanorama(
   const midTowers: [number, number, number, number, number][] = [];
   const tallTowers: [number, number, number, number, number][] = [];
 
+  // Task E10: Strict point-in-polygon coastal check so zero Kowloon background buildings ever float in Victoria Harbour!
+  const isOnKowloonLand = (px: number, pz: number) => {
+    let inside = false;
+    for (let i = 0, j = klnCoastPts.length - 1; i < klnCoastPts.length; j = i++) {
+      const xi = klnCoastPts[i][0], zi = klnCoastPts[i][1];
+      const xj = klnCoastPts[j][0], zj = klnCoastPts[j][1];
+      if (zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-9) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+
   for (let i = 1; i < KOWLOON_BUILDINGS.length; i++) {
     const [bx, bz, bw, bh, bd] = KOWLOON_BUILDINGS[i];
     if (heroExclusions.some(([hx, hz, hr]) => Math.hypot(bx - hx, bz - hz) < hr)) continue;
+    if (!isOnKowloonLand(bx, bz)) continue;
     if (bh >= 155) tallTowers.push([bx, bz, bw, bh, bd]);
     else if (bh >= 78) midTowers.push([bx, bz, bw, bh, bd]);
     else lowBlocks.push([bx, bz, bw, bh, bd]);
@@ -286,6 +300,7 @@ export function buildVictoriaHarbourPanorama(
     const d = 28 + ((i * 3) % 4) * 8;
     const h = 52 + ((i * 23) % 72) + (i % 7 === 0 ? 48 : 0);
     if (heroExclusions.some(([hx, hz, hr]) => Math.hypot(x - hx, z - hz) < hr)) continue;
+    if (!isOnKowloonLand(x, z)) continue;
     if (h >= 155) tallTowers.push([x, z, w, h, d]);
     else if (h >= 78) midTowers.push([x, z, w, h, d]);
     else lowBlocks.push([x, z, w, h, d]);
@@ -398,7 +413,19 @@ export function buildVictoriaHarbourPanorama(
     iccLed.position.set(0, 265, 41.2);
     icc.add(iccLed);
 
-    // Luminous crown ring + twin aviation beacons at 484m
+    // Luminous Sky100 observation band (393m, Task E08) + crown ring + twin aviation beacons at 484m
+    const sky100Ring = new THREE.Mesh(
+      new THREE.CylinderGeometry(37.4, 37.9, 6.2, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xfff5db,
+        emissive: 0xffcf77,
+        emissiveIntensity: 1.35,
+      })
+    );
+    sky100Ring.rotation.y = Math.PI / 8;
+    sky100Ring.position.y = 393;
+    icc.add(sky100Ring);
+
     const crownMat = new THREE.MeshStandardMaterial({
       color: 0xe6f8ff,
       emissive: 0x70e4ff,
@@ -409,6 +436,11 @@ export function buildVictoriaHarbourPanorama(
     crown.rotation.y = Math.PI / 8;
     crown.position.y = 482;
     icc.add(crown);
+
+    // Task E08: ELEMENTS (圓方) expansive West Kowloon station podium linking ICC, Cullinan & The Arch
+    const elementsPodium = new THREE.Mesh(new THREE.BoxGeometry(360, 26, 290), warmStoneMat);
+    elementsPodium.position.set(115, 13, -120);
+    icc.add(elementsPodium);
 
     addBeacon(103 - 22, 488, -2360, 3.0);
     addBeacon(103 + 22, 488, -2360, 3.0);
@@ -648,11 +680,38 @@ export function buildVictoriaHarbourPanorama(
     addBeacon(1658, 287, -1380, 2.5);
   }
 
-  // 4G. The Masterpiece (名鑄 261m at x=1494, z=-1703)
+  // 4G. The Masterpiece (名鑄 261m at x=1494, z=-1703) + Task E09: The Peninsula Hong Kong behind Cultural Centre/Space Museum
   {
     const mp = new THREE.Mesh(new THREE.BoxGeometry(44, 261, 44), klnGlassMat);
     mp.position.set(1494, 130.5, -1703);
     group.add(mp);
+
+    // Task E09: The Peninsula Hong Kong (半島酒店 — heritage cream U-block + recessed rear office/hotel tower)
+    const pen = new THREE.Group();
+    pen.position.set(1210, 1.4, -1455);
+    group.add(pen);
+    const penWingL = new THREE.Mesh(new THREE.BoxGeometry(22, 34, 62), warmStoneMat);
+    penWingL.position.set(-34, 17, 6);
+    const penWingR = new THREE.Mesh(new THREE.BoxGeometry(22, 34, 62), warmStoneMat);
+    penWingR.position.set(34, 17, 6);
+    const penBack = new THREE.Mesh(new THREE.BoxGeometry(90, 36, 26), warmStoneMat);
+    penBack.position.set(0, 18, -18);
+    const penTower = new THREE.Mesh(new THREE.BoxGeometry(62, 118, 28), klnWarmTowerMat);
+    penTower.position.set(0, 59, -36);
+    pen.add(penWingL, penWingR, penBack, penTower);
+  }
+
+  // Task E10: Hong Kong Coliseum (紅磡體育館 — iconic inverted pyramid roof silhouette at Hung Hom x=2190, z=-1615)
+  {
+    const col = new THREE.Group();
+    col.position.set(2190, 1.4, -1615);
+    group.add(col);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(66, 16, 66), warmStoneMat);
+    base.position.y = 8;
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(58, 36, 26, 4), whiteArchMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 28;
+    col.add(base, roof);
   }
 
   // =========================================================================

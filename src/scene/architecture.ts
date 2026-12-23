@@ -191,8 +191,17 @@ export function walkway(d:Details){
     }
   }
   d.box(lx, 8.75, lz, 2.65, 0.24, 2.65, ink);
-  // Connecting landing bridge slab joining lift shaft seamlessly to walkway deck at y=6.0m
-  d.box(x + 2.55, 5.82, lz, 1.6, 0.36, 2.2, 0x929899);
+  // Task D03: Walk-in Story Venue Architectural Portals (Central Vintage Camera Shop & General Post Office foyer preview)
+  for (const [vx, vz, vyaw, accent] of [
+    [-205.5, 58.2, 0.22, 0xc27c38], // 中環二手相機舖 (Stanley/Pedder side)
+    [98.0, -424.5, 0.0, 0x0f5132],  // 郵政總局門廳
+  ] as [number, number, number, number][]) {
+    const vh = ground(vx, vz);
+    // Warm illuminated storefront display counter & vestibule canopy visible directly from street
+    d.box(vx, vh + 3.4, vz, 5.4, 0.22, 2.2, accent, vyaw);
+    d.box(vx, vh + 0.95, vz, 3.6, 0.9, 0.72, 0x6b4f35, vyaw);
+    d.box(vx, vh + 2.85, vz, 3.8, 0.12, 0.3, 0xffdf9a, vyaw, 'light');
+  }
 }
 
 // Bay widths are integral per wall. Cross-street or internal POIs never create free-floating props.
@@ -283,8 +292,17 @@ export class Shopfronts {
         if(id%5!==0){
           box(0,doorH-.06,.74,w-.12,.14,1.48,color);
           box(0,doorH-.15,1.44,w-.1,.13,.075,0xb9a780);
+          // Task D02: Recessed vestibule door portal & granite threshold step so oblique walking reveals real storefront depth
+          box(0, sill + 0.04, 0.24, Math.min(1.9, w * 0.45), 0.1, 0.34, 0x9c988e);
+          box(0, (sill + doorH) * 0.46, 0.05, Math.min(1.65, w * 0.4), doorH - sill - 0.28, 0.08, 0x1a262e, 'glass');
         }else{
           for(let k=0;k<15;k++)box(0,sill+.11+k*.20,.17,w-.24,.197,.11,k%2?0x667071:0x555f60);
+        }
+        // Task D07: Hong Kong lowrise / back-alley architectural details — split-AC outdoor units on brackets & vertical PVC drain pipe
+        if (isLocalZone && j % 2 === 1 && high >= 4.2) {
+          box(w2 - 0.55, doorH + 0.72, 0.42, 0.84, 0.56, 0.34, 0xd4d6d2);
+          box(w2 - 0.55, doorH + 0.42, 0.36, 0.88, 0.06, 0.4, ink);
+          this.d.bar(at(-w2 + 0.14, 0.15, 0.12), at(-w2 + 0.14, high - 0.2, 0.12), 0.075, 0x4b5358);
         }
         if(id%5!==0 && w>=3.6)this.bays.push({x,z,h:h+doorH+.4,angle,width:w-.5,id,name:'',en:''});
       }

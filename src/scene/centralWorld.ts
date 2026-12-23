@@ -791,12 +791,16 @@ export function buildCentralWorld(): CentralWorldHandles {
       if(l<.1)continue;
       details.bar([x,ground(x,z)+5.8,z],[x1,ground(x1,z1)+5.8,z1],.038,0x242928);
       if(gap>28){
+        // Task B07: Place overhead tramway catenary span masts cleanly outside carriageway clearance envelope (11.4m lateral kerb offset)
         const nx=(z1-z)/l,nz=(x-x1)/l;
-        const left:[number,number,number]=[x+nx*10,ground(x,z)+6.5,z+nz*10];
-        const right:[number,number,number]=[x-nx*10,ground(x,z)+6.5,z-nz*10];
+        const left:[number,number,number]=[x+nx*11.4,ground(x,z)+6.6,z+nz*11.4];
+        const right:[number,number,number]=[x-nx*11.4,ground(x,z)+6.6,z-nz*11.4];
         details.bar(left,[x,ground(x,z)+5.8,z],.032,0x293638);
         details.bar(right,[x,ground(x,z)+5.8,z],.032,0x293638);
-        for(const a of [left,right])details.bar([a[0],ground(a[0],a[2]),a[2]],a,.105,0x364648);
+        for(const a of [left,right]){
+          details.bar([a[0],ground(a[0],a[2]),a[2]],a,.105,0x364648);
+          block(a[0], a[2], 0.3, 0.3, 0, colliders);
+        }
         gap=0;
       }
       gap+=l;
@@ -950,6 +954,18 @@ export function buildCentralWorld(): CentralWorldHandles {
       }
       const style=b.style==='commercial' && (b.h<38||b.id%3===0)?'heritage':b.style;
       styleBuckets[style].push(shaft);
+      // Task D04: Architectural rooftop mechanical penthouses, HVAC louver chillers, BMU window-cleaning davits & lightning spires
+      if (b.h >= 48 && b.area >= 320 && b.id !== 25589595 && b.id !== 25604760) {
+        const roofY = base + b.h;
+        const pw = Math.min(18, Math.sqrt(b.area) * 0.38);
+        const pd = Math.min(14, Math.sqrt(b.area) * 0.3);
+        const ph = 3.2 + (b.id % 4) * 0.85;
+        details.box(b.cx, roofY + ph * 0.5, b.cz, pw, ph, pd, 0x5c646d);
+        details.box(b.cx + pw * 0.22, roofY + ph + 0.9, b.cz - pd * 0.15, pw * 0.38, 1.8, pd * 0.36, 0x7b848e);
+        if (b.h >= 90) {
+          details.bar([b.cx, roofY + ph, b.cz], [b.cx, roofY + ph + 9.5, b.cz], 0.14, 0xb8c2cc);
+        }
+      }
     }
   }
 

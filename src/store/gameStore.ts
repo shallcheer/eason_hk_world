@@ -62,6 +62,10 @@ export interface GameSettings {
   largeText: boolean;
   colorblindHints: boolean;
   emptyCityMode: boolean;
+  /** Task I09 & B10: Dual-machine quality preset (Mac Lite vs High) & QA inspection toggles */
+  qualityTier: 'high' | 'mac_lite';
+  qaGreyboxMode: boolean;
+  qaWireframeMode: boolean;
   /** Task F08 & F09: Camera shoulder side & 1st-person exposure lock EV */
   cameraShoulder: 1 | -1;
   exposureBias: number;
@@ -143,6 +147,9 @@ function loadInitialSettings(): GameSettings {
     largeText: false,
     colorblindHints: false,
     emptyCityMode: false,
+    qualityTier: 'high',
+    qaGreyboxMode: false,
+    qaWireframeMode: false,
     cameraShoulder: 1,
     exposureBias: 0,
   };
